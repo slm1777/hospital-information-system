@@ -3,6 +3,11 @@ import path from "node:path";
 
 const nextConfig: NextConfig = {
   /* config options here */
+  experimental: {
+    serverActions: {
+      bodySizeLimit: "20mb",
+    },
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

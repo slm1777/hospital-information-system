@@ -19,6 +19,8 @@
     "bcryptjs": "^3.0.3",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "cornerstone-core": "^2.6.1",
+    "dicom-parser": "^1.8.21",
     "lucide-react": "^1.88.0",
     "next": "16.5.0",
     "next-auth": "^4.24.15",

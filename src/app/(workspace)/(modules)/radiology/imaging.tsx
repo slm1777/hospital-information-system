@@ -21,6 +21,7 @@ export async function DeliveredImagingReports({
       signedBy: { select: { name: true } },
       study: {
         include: {
+          pacsStudy: { select: { imageCount: true } },
           order: { include: { radiologyExam: { select: { name: true, modality: true } } } },
         },
       },
@@ -66,6 +67,11 @@ export async function DeliveredImagingReports({
             {canOpenPdf ? (
               <Link href={`/radiology/reports/${report.id}/pdf`} className="font-medium text-blue-800">
                 Open PDF
+              </Link>
+            ) : null}
+            {canAccessModule(role, "pacs") && (report.study.pacsStudy?.imageCount ?? 0) > 0 ? (
+              <Link href={`/pacs/exams/${report.study.id}`} className="font-medium text-blue-800">
+                View images
               </Link>
             ) : null}
           </article>

@@ -76,6 +76,7 @@ model User {
   scheduledStudies    RadiologyStudy[]  @relation("StudyScheduled")
   authoredReports     RadiologyReport[] @relation("ReportAuthored")
   signedReports       RadiologyReport[] @relation("ReportSigned")
+  pacsUploads         PacsStudy[]       @relation("PacsUploaded")
 }
 
 model AuditLog {
@@ -535,9 +536,61 @@ model RadiologyStudy {
   scheduledById   String?
   scheduledBy     User?          @relation("StudyScheduled", fields: [scheduledById], references: [id], onDelete: Restrict)
   report          RadiologyReport?
+  pacsStudy       PacsStudy?
 
   @@index([status])
   @@index([roomId, scheduledStart])
+}
+
+enum PacsMedia {
+  DICOM
+  JPEG
+  PNG
+}
+
+model PacsStudy {
+  id                String         @id @default(cuid())
+  studyInstanceUid  String         @unique
+  patientId         String
+  radiologyStudyId  String         @unique
+  radiologyStudy    RadiologyStudy @relation(fields: [radiologyStudyId], references: [id], onDelete: Cascade)
+  modality          String
+  bodyPart          String
+  studyDate         DateTime
+  seriesCount       Int            @default(0)
+  imageCount        Int            @default(0)
+  uploadedById      String
+  uploadedBy        User           @relation("PacsUploaded", fields: [uploadedById], references: [id], onDelete: Restrict)
+  createdAt         DateTime       @default(now())
+  series            PacsSeries[]
+
+  @@index([patientId, studyDate])
+}
+
+model PacsSeries {
+  id                 String     @id @default(cuid())
+  pacsStudyId        String
+  pacsStudy          PacsStudy  @relation(fields: [pacsStudyId], references: [id], onDelete: Cascade)
+  seriesInstanceUid  String
+  seriesNumber       Int
+  imageCount         Int        @default(0)
+  images             PacsImage[]
+
+  @@unique([pacsStudyId, seriesInstanceUid])
+}
+
+model PacsImage {
+  id               String    @id @default(cuid())
+  seriesId         String
+  series           PacsSeries @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  sopInstanceUid   String    @unique
+  instanceNumber   Int
+  storagePath      String
+  media            PacsMedia
+  windowCenter     Float?
+  windowWidth      Float?
+
+  @@index([seriesId, instanceNumber])
 }
 
 model RadiologyReport {

@@ -45,6 +45,7 @@ async function Study({
           room: true,
           scheduledBy: { select: { name: true } },
           report: { include: { authoredBy: { select: { name: true } }, signedBy: { select: { name: true } } } },
+          pacsStudy: { select: { imageCount: true } },
         },
       },
     },
@@ -157,9 +158,12 @@ async function Study({
       {study?.pacsKey ? (
         <section className="rounded-lg border border-blue-100 bg-white p-4 text-sm">
           <h2 className="mb-2 font-semibold text-blue-950">Images</h2>
-          <p>Study key {study.pacsKey}. The image viewer is the next step.</p>
-          <Link href={`/pacs?study=${study.pacsKey}`} className="mt-2 inline-block font-medium text-blue-800">
-            Open in PACS
+          <p>
+            Study key {study.pacsKey}.
+            {study.pacsStudy ? ` ${study.pacsStudy.imageCount} image${study.pacsStudy.imageCount === 1 ? "" : "s"} stored.` : " No images stored yet."}
+          </p>
+          <Link href={`/pacs/exams/${study.id}`} className="mt-2 inline-block font-medium text-blue-800">
+            View images
           </Link>
         </section>
       ) : null}
@@ -209,6 +213,11 @@ async function Study({
             <Link href={`/radiology/reports/${report.id}/pdf`} className="font-medium text-blue-800">
               Open PDF
             </Link>
+            {study?.pacsKey ? (
+              <Link href={`/pacs/exams/${study.id}`} className="font-medium text-blue-800">
+                View images
+              </Link>
+            ) : null}
             {canOperateRadiology(user.role) && !report.emailedAt ? (
               <form action={emailReportAction}>
                 <input type="hidden" name="orderId" value={order.id} />
