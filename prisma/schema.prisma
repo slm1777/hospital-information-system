@@ -58,8 +58,9 @@ model User {
   role         Role
   departmentId String
   department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  active       Boolean    @default(true)
+  active       Boolean     @default(true)
   auditLogs    AuditLog[]
+  encounters   Encounter[]
 }
 
 model AuditLog {
@@ -94,8 +95,153 @@ model Patient {
   bloodGroup            BloodGroup?
   createdAt             DateTime    @default(now())
   updatedAt             DateTime    @updatedAt
+  encounters            Encounter[]
+  medications           Medication[]
+  allergies             Allergy[]
+  immunizations         Immunization[]
+  problems              Problem[]
+  history               ClinicalHistory?
 
   @@index([nationalId])
   @@index([fullName, dateOfBirth])
   @@index([phone])
+}
+
+enum EncounterType {
+  OUTPATIENT
+  INPATIENT
+  EMERGENCY
+}
+
+enum AllergyType {
+  DRUG
+  FOOD
+  ENVIRONMENTAL
+}
+
+enum AllergySeverity {
+  MILD
+  MODERATE
+  SEVERE
+}
+
+enum MedicationStatus {
+  ACTIVE
+  STOPPED
+}
+
+enum ProblemStatus {
+  ACTIVE
+  RESOLVED
+}
+
+model Icd10Code {
+  code        String      @id
+  description String
+  diagnoses   Diagnosis[]
+}
+
+model Encounter {
+  id                      String         @id @default(cuid())
+  patientId               String
+  patient                 Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  visitDate               DateTime
+  type                    EncounterType
+  doctorId                String
+  doctor                  User           @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  chiefComplaint          String         @default("")
+  historyOfPresentIllness String         @default("")
+  examination             String         @default("")
+  temperature             Float?
+  heartRate               Int?
+  respiratoryRate         Int?
+  bloodPressure           String         @default("")
+  oxygenSaturation        Int?
+  weightKg                Float?
+  heightCm                Float?
+  bodyMassIndex           Float?
+  assessment              String         @default("")
+  plan                    String         @default("")
+  createdAt               DateTime       @default(now())
+  updatedAt               DateTime       @updatedAt
+  diagnoses               Diagnosis[]
+
+  @@index([patientId, visitDate])
+  @@index([doctorId])
+}
+
+model Diagnosis {
+  id          String    @id @default(cuid())
+  encounterId String
+  encounter   Encounter @relation(fields: [encounterId], references: [id], onDelete: Cascade)
+  code        String
+  icd10       Icd10Code @relation(fields: [code], references: [code], onDelete: Restrict)
+  createdAt   DateTime  @default(now())
+
+  @@unique([encounterId, code])
+}
+
+model Medication {
+  id        String           @id @default(cuid())
+  patientId String
+  patient   Patient          @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  drug      String
+  dose      String
+  route     String
+  frequency String
+  startDate DateTime
+  stopDate  DateTime?
+  status    MedicationStatus @default(ACTIVE)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@index([patientId, status])
+}
+
+model Allergy {
+  id        String          @id @default(cuid())
+  patientId String
+  patient   Patient         @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  allergen  String
+  type      AllergyType
+  reaction  String
+  severity  AllergySeverity
+  createdAt DateTime        @default(now())
+
+  @@index([patientId])
+}
+
+model Immunization {
+  id         String   @id @default(cuid())
+  patientId  String
+  patient    Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  vaccine    String
+  date       DateTime
+  doseNumber Int
+  lot        String   @default("")
+  createdAt  DateTime @default(now())
+
+  @@index([patientId, date])
+}
+
+model ClinicalHistory {
+  patientId String   @id
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  medical   String   @default("")
+  surgical  String   @default("")
+  family    String   @default("")
+  social    String   @default("")
+  updatedAt DateTime @updatedAt
+}
+
+model Problem {
+  id        String        @id @default(cuid())
+  patientId String
+  patient   Patient       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  name      String
+  status    ProblemStatus @default(ACTIVE)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([patientId, status])
 }

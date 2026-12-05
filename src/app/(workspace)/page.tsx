@@ -36,7 +36,7 @@ export default async function HomePage() {
                     </Link>
                   </td>
                   <td className="px-4 py-2">
-                    {item.module === "admin" || item.module === "patients"
+                    {item.module === "admin" || item.module === "patients" || item.module === "emr"
                       ? "Available"
                       : "Coming soon"}
                   </td>

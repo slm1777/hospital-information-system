@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { EmrChart } from "../../emr/chart";
 import { logAction } from "@/lib/audit";
-import { canEditPatients } from "@/lib/permissions";
+import { canAccessModule, canEditPatients } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
 import { bloodGroupLabels, formatDateOnly, sexLabels } from "../schema";
@@ -92,7 +93,15 @@ async function PatientProfile({
         ))}
       </div>
 
-      {tab === "overview" ? (
+      {tab === "emr" ? (
+        canAccessModule(user.role, "emr") ? (
+          <EmrChart patientId={patient.id} role={user.role} viewerId={user.id} />
+        ) : (
+          <p className="rounded-lg border border-blue-100 bg-white p-4 text-sm text-slate-600">
+            Doctors and nurses keep the clinical chart on this tab.
+          </p>
+        )
+      ) : tab === "overview" ? (
         <dl className="grid gap-4 rounded-lg border border-blue-100 bg-white p-4 sm:grid-cols-2">
           <Item label="National ID" value={patient.nationalId} />
           <Item label="Date of birth" value={formatDateOnly(patient.dateOfBirth)} />

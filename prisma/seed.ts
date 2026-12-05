@@ -1,5 +1,6 @@
 import { DepartmentType, PrismaClient, Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { icd10Codes } from "./icd10-codes";
 
 const prisma = new PrismaClient();
 
@@ -116,6 +117,14 @@ async function main() {
         departmentId,
         active: true,
       },
+    });
+  }
+
+  for (const entry of icd10Codes) {
+    await prisma.icd10Code.upsert({
+      where: { code: entry.code },
+      update: { description: entry.description },
+      create: entry,
     });
   }
 }

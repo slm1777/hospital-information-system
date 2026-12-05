@@ -44,6 +44,7 @@ src/app/                   App Router pages and route handlers
 src/app/(workspace)/       Signed-in shell: sidebar, top bar, home, and modules
 src/app/(workspace)/(modules)/admin/      Admin user administration
 src/app/(workspace)/(modules)/patients/   Master Patient Index: list, register, profile, edit
+src/app/(workspace)/(modules)/emr/        Chart screens, forms, and ICD-10 search used by the patient EMR tab
 src/app/login/             Sign-in page
 src/app/access-denied/     Shown when a role cannot open a page
 src/components/app-shell.tsx  Sidebar and top bar
@@ -65,7 +66,7 @@ The signed-in shell groups navigation into Medical and Administrative. The hospi
 | Module | Section | Route | Status |
 | --- | --- | --- | --- |
 | Patients | Medical | `/patients` | Master Patient Index: list, register, profile |
-| EMR | Medical | `/emr` | Coming soon |
+| EMR | Medical | `/emr` | Patient chart on the profile EMR tab; `/emr` searches for a chart |
 | Appointments | Medical | `/appointments` | Coming soon |
 | Admissions and beds | Medical | `/admissions` | Coming soon |
 | Orders | Medical | `/orders` | Coming soon |
@@ -120,7 +121,7 @@ Pages and route handlers check the same map again. The proxy does not query the 
 
 Implemented in `prisma/schema.prisma`.
 
-Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`.
+Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`.
 
 ### Department
 
@@ -184,6 +185,60 @@ The Master Patient Index. `nationalId` is indexed and is not unique, so a warned
 | createdAt | DateTime | Set when the row is created |
 | updatedAt | DateTime | Set on each save |
 
+### Encounter
+
+A visit on the chart. Vital signs and body mass index live on the encounter. BMI is calculated from weight (kg) and height (cm) when a nurse saves vitals. Blood pressure is stored as text such as `120/80`.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | String | cuid |
+| patientId | String | |
+| visitDate | DateTime | UTC midnight for the calendar date |
+| type | EncounterType | `OUTPATIENT`, `INPATIENT`, or `EMERGENCY` |
+| doctorId | String | Attending doctor |
+| chiefComplaint | String | Doctor's note |
+| historyOfPresentIllness | String | Doctor's note |
+| examination | String | Doctor's note |
+| temperature | Float, optional | °C |
+| heartRate | Int, optional | |
+| respiratoryRate | Int, optional | |
+| bloodPressure | String | |
+| oxygenSaturation | Int, optional | SpO2 percent |
+| weightKg | Float, optional | |
+| heightCm | Float, optional | |
+| bodyMassIndex | Float, optional | Calculated. The form does not ask for it |
+| assessment | String | Doctor's plan section |
+| plan | String | Doctor's plan section |
+| createdAt, updatedAt | DateTime | |
+
+### Diagnosis
+
+Links an encounter to one ICD-10 code. The same code cannot be added twice on one encounter.
+
+### Icd10Code
+
+`code` is the primary key. `description` is the short title. `prisma/seed.ts` loads the common codes in `prisma/icd10-codes.ts`.
+
+### Medication
+
+`drug`, `dose`, `route`, `frequency`, `startDate`, optional `stopDate`, and `status` `ACTIVE` or `STOPPED`.
+
+### Allergy
+
+`allergen`, `type` `DRUG`, `FOOD`, or `ENVIRONMENTAL`, `reaction`, and `severity` `MILD`, `MODERATE`, or `SEVERE`.
+
+### Immunization
+
+`vaccine`, `date`, `doseNumber`, and optional `lot`.
+
+### ClinicalHistory
+
+One row per patient: `medical`, `surgical`, `family`, and `social` text.
+
+### Problem
+
+`name` and `status` `ACTIVE` or `RESOLVED`.
+
 ### BloodGroup
 
 `A_POSITIVE`, `A_NEGATIVE`, `B_POSITIVE`, `B_NEGATIVE`, `AB_POSITIVE`, `AB_NEGATIVE`, `O_POSITIVE`, `O_NEGATIVE`, `UNKNOWN`
@@ -219,6 +274,10 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - Patients is the Master Patient Index. List search matches MRN, name, national ID, and phone, ten rows per page. Opening the list writes a `VIEW` audit row with `entityId` `list` and does not store the search text. Opening a profile writes a `VIEW` row for that patient id. Register writes `CREATE` with the MRN. Edit writes `UPDATE` with the names of changed fields, not the national ID value.
 - A new or edited patient warns when the national ID already exists, or when the same name and date of birth already exist. The user can open the existing chart or confirm and save anyway.
 - Only `RECEPTIONIST`, `NURSE`, `DOCTOR`, and `ADMIN` can register or edit. `LAB_TECH`, `RADIOLOGIST`, and `PHARMACIST` can search and open a profile. Billing, HR, and inventory cannot open Patients.
-- The patient profile tabs are Overview, EMR, Appointments, Admissions, Orders, Results, Imaging, and Billing. Only Overview has data. The other tabs stay empty until those modules are built.
+- The patient profile tabs are Overview, EMR, Appointments, Admissions, Orders, Results, Imaging, and Billing. Overview and EMR have data. The other tabs stay empty until those modules are built.
+- The EMR is the chart on the patient profile EMR tab. `/emr` searches by MRN or name and opens that tab. Every chart screen shows a summary header: name, age, sex, MRN, allergies in red, and active problems.
+- A doctor writes the clinical note, assessment, plan, and ICD-10 diagnoses. A nurse writes vital signs, including the calculated BMI. Doctor, nurse, and admin can open encounters and maintain medications, allergies, immunizations, history, and the problem list. Other roles that can open the patient profile see a short message on the EMR tab.
+- Opening a chart writes a `VIEW` audit row for `EmrChart`. Opening an encounter writes `VIEW` for `Encounter`. Creates and edits write `CREATE` or `UPDATE` with field names, status, or the ICD-10 code. The audit row does not store the note text. Removing an entry is an `UPDATE` with `change: "removed"`.
+- Laboratory results on the chart are a read-only placeholder until the LIS is built.
 - Reports is an administrative summary for finance, HR, and inventory. Clinical roles do not see it.
-- Admin at `/admin` is the user directory. Modules other than Patients and Admin still render “Coming soon”.
+- Admin at `/admin` is the user directory. Modules other than Patients, EMR, and Admin still render “Coming soon”.
