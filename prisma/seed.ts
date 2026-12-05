@@ -1,4 +1,4 @@
-import { DepartmentType, PrismaClient, Role, Weekday } from "@prisma/client";
+import { BedType, DepartmentType, PrismaClient, Role, Weekday } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { icd10Codes } from "./icd10-codes";
 
@@ -150,6 +150,46 @@ async function main() {
           slotMinutes: 20,
         },
       });
+    }
+  }
+
+  if (emergency) {
+    const wards: { name: string; beds: { number: string; type: BedType }[] }[] = [
+      {
+        name: "General Ward",
+        beds: [
+          { number: "1", type: BedType.GENERAL },
+          { number: "2", type: BedType.GENERAL },
+          { number: "3", type: BedType.GENERAL },
+          { number: "4", type: BedType.ISOLATION },
+        ],
+      },
+      {
+        name: "Intensive Care",
+        beds: [
+          { number: "1", type: BedType.ICU },
+          { number: "2", type: BedType.ICU },
+        ],
+      },
+    ];
+    for (const ward of wards) {
+      const saved = await prisma.ward.upsert({
+        where: { name: ward.name },
+        update: {},
+        create: { name: ward.name, departmentId: emergency.id },
+      });
+      for (const bed of ward.beds) {
+        await prisma.bed.upsert({
+          where: { wardId_number: { wardId: saved.id, number: bed.number } },
+          update: {},
+          create: {
+            wardId: saved.id,
+            number: bed.number,
+            type: bed.type,
+            status: "AVAILABLE",
+          },
+        });
+      }
     }
   }
 }

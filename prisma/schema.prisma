@@ -50,6 +50,7 @@ model Department {
   users        User[]
   schedules    DoctorSchedule[]
   appointments Appointment[]
+  wards        Ward[]
 }
 
 model User {
@@ -65,6 +66,7 @@ model User {
   encounters   Encounter[]
   schedules    DoctorSchedule[]
   appointments Appointment[]
+  admissions   Admission[]
 }
 
 model AuditLog {
@@ -106,6 +108,7 @@ model Patient {
   problems              Problem[]
   history               ClinicalHistory?
   appointments          Appointment[]
+  admissions            Admission[]
 
   @@index([nationalId])
   @@index([fullName, dateOfBirth])
@@ -171,6 +174,7 @@ model Encounter {
   updatedAt               DateTime       @updatedAt
   diagnoses               Diagnosis[]
   appointment             Appointment?
+  admission               Admission?
 
   @@index([patientId, visitDate])
   @@index([doctorId])
@@ -230,6 +234,87 @@ model Appointment {
   @@index([doctorId, startsAt])
   @@index([patientId, startsAt])
   @@index([departmentId, startsAt])
+}
+
+enum BedType {
+  GENERAL
+  ICU
+  ISOLATION
+}
+
+enum BedStatus {
+  AVAILABLE
+  OCCUPIED
+  CLEANING
+  MAINTENANCE
+}
+
+enum AdmissionStatus {
+  ADMITTED
+  DISCHARGED
+}
+
+model Ward {
+  id           String     @id @default(cuid())
+  name         String     @unique
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  beds         Bed[]
+}
+
+model Bed {
+  id         String      @id @default(cuid())
+  wardId     String
+  ward       Ward        @relation(fields: [wardId], references: [id], onDelete: Restrict)
+  number     String
+  type       BedType
+  status     BedStatus   @default(AVAILABLE)
+  admissions Admission[]
+  stays      BedStay[]
+
+  @@unique([wardId, number])
+  @@index([wardId, status])
+}
+
+model Admission {
+  id                   String          @id @default(cuid())
+  patientId            String
+  patient              Patient         @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId             String
+  doctor               User            @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  diagnosis            String
+  bedId                String
+  bed                  Bed             @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  encounterId          String          @unique
+  encounter            Encounter       @relation(fields: [encounterId], references: [id], onDelete: Restrict)
+  status               AdmissionStatus @default(ADMITTED)
+  activeKey            String?         @unique
+  admittedAt           DateTime        @default(now())
+  dischargedAt         DateTime?
+  dischargeDiagnosis   String          @default("")
+  treatmentGiven       String          @default("")
+  dischargeMedications String          @default("")
+  followUp             String          @default("")
+  stays                BedStay[]
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  @@index([patientId, admittedAt])
+  @@index([status, admittedAt])
+  @@index([dischargedAt])
+}
+
+model BedStay {
+  id          String     @id @default(cuid())
+  admissionId String
+  admission   Admission  @relation(fields: [admissionId], references: [id], onDelete: Cascade)
+  bedId       String
+  bed         Bed        @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  startedAt   DateTime
+  endedAt     DateTime?
+
+  @@index([admissionId, startedAt])
+  @@index([bedId, startedAt])
 }
 
 model Diagnosis {

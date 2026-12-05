@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { PatientAdmissions } from "../../admissions/patient-list";
 import { PatientAppointments } from "../../appointments/patient-list";
 import { EmrChart } from "../../emr/chart";
 import { logAction } from "@/lib/audit";
@@ -108,6 +109,14 @@ async function PatientProfile({
         ) : (
           <p className="rounded-lg border border-blue-100 bg-white p-4 text-sm text-slate-600">
             Reception, nurses, and doctors keep the appointment list on this tab.
+          </p>
+        )
+      ) : tab === "admissions" ? (
+        canAccessModule(user.role, "admissions") ? (
+          <PatientAdmissions patientId={patient.id} viewerId={user.id} />
+        ) : (
+          <p className="rounded-lg border border-blue-100 bg-white p-4 text-sm text-slate-600">
+            Reception, nurses, and doctors keep the admission list on this tab.
           </p>
         )
       ) : tab === "overview" ? (
