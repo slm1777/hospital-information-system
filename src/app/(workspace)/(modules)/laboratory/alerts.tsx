@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 
 export async function CriticalResultAlert({ userId }: { userId: string }) {
   const count = await prisma.notification.count({
-    where: { userId, readAt: null },
+    where: { userId, readAt: null, kind: "CRITICAL_LAB" },
   });
   if (count === 0) {
     return null;

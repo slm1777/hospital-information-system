@@ -49,6 +49,7 @@ src/app/(workspace)/(modules)/appointments/  Clinic hours, booking, today’s qu
 src/app/(workspace)/(modules)/admissions/  Wards, bed board, admit, transfer, discharge, and the patient Admissions tab
 src/app/(workspace)/(modules)/orders/  Order entry from an encounter, catalogs, and the patient Orders tab
 src/app/(workspace)/(modules)/laboratory/  Lab worklist, specimens, results, verification, and released results
+src/app/(workspace)/(modules)/radiology/  Status board, modality schedule, structured report, and signed PDF
 src/app/login/             Sign-in page
 src/app/access-denied/     Shown when a role cannot open a page
 src/components/app-shell.tsx  Sidebar and top bar
@@ -75,7 +76,7 @@ The signed-in shell groups navigation into Medical and Administrative. The hospi
 | Admissions and beds | Medical | `/admissions` | Bed board, admit, transfer, discharge, and the census |
 | Orders | Medical | `/orders` | Lab, radiology, and medication orders from an encounter |
 | Laboratory (LIS) | Medical | `/laboratory` | Worklist, specimen labels, result entry, and verification |
-| Radiology (RIS) | Medical | `/radiology` | Coming soon |
+| Radiology (RIS) | Medical | `/radiology` | Status board, scheduling, structured report, and signed PDF |
 | PACS | Medical | `/pacs` | Coming soon |
 | Pharmacy | Medical | `/pharmacy` | Coming soon |
 | Billing and accounting | Administrative | `/billing` | Coming soon |
@@ -125,7 +126,7 @@ Pages and route handlers check the same map again. The proxy does not query the 
 
 Implemented in `prisma/schema.prisma`.
 
-Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`.
+Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`, `20261205233739_radiology`.
 
 ### Department
 
@@ -308,11 +309,11 @@ Catalog of orderable tests. `code` is unique. `price` is the catalog amount the 
 
 ### RadiologyExam
 
-`name` is unique within a modality: `XRAY`, `CT`, `MRI`, or `US`. `bodyPart` and `price` complete the catalog. The seed loads 20 exams.
+`name` is unique within a modality: `XRAY`, `CT`, `MRI`, or `US`. `bodyPart` and `price` complete the catalog. The seed loads 20 exams. Each exam has one `ReportTemplate` with technique, findings, and impression text the radiologist edits.
 
 ### Order
 
-The request a doctor places on an encounter. Collecting a lab specimen moves a lab order to In progress. Releasing the result moves it to Completed. Radiology and pharmacy still leave their orders at Ordered.
+The request a doctor places on an encounter. Collecting a lab specimen moves a lab order to In progress, and releasing the result moves it to Completed. Scheduling a radiology exam moves that order to In progress, and signing the report moves it to Completed. Pharmacy still leaves its orders at Ordered.
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -339,7 +340,19 @@ One result per lab order. `value`, `unit`, and `comment` are what the technician
 
 ### Notification
 
-A critical released result creates one row for the ordering doctor. `body` names the test, flag, value, unit, and MRN. `readAt` is empty until that doctor opens the alert list.
+A row for the ordering doctor. `kind` is `CRITICAL_LAB` or `RADIOLOGY_REPORT`. A critical lab result names the test, flag, value, unit, and MRN. A signed radiology report names the exam and MRN. `readAt` is empty until that doctor opens the matching alert list. The two kinds are counted and cleared separately.
+
+### ModalityRoom
+
+A bookable machine or room. `name` is unique within a modality. `location` and `slotMinutes` set the place and the length of a booking. The seed loads X-ray 1, X-ray 2, CT 1, MRI 1, and Ultrasound 1.
+
+### RadiologyStudy
+
+One row per scheduled radiology order. `status` is `SCHEDULED`, `ARRIVED`, `SCANNED`, `REPORTED`, or `DELIVERED`. An order with no study is still Ordered on the board. `scheduledStart` and `scheduledEnd` are the room slot. `scheduledAt`, `arrivedAt`, `scannedAt`, `reportedAt`, and `deliveredAt` are the times those steps happened. `pacsKey` (`IMG-000001` and so on) is stored when the exam is scanned so the next PACS step can open the images.
+
+### RadiologyReport
+
+One report per study. `technique`, `findings`, and `impression` are the structured report. `state` is `DRAFT` until a radiologist signs it, then `FINAL`. `authoredById` is the radiologist who saved the draft. `signedById` and `signedAt` are set on the signature. `emailedAt` is set when the simulated email is logged. The report text is not copied into the audit log or the notification.
 
 ### BloodGroup
 
@@ -373,15 +386,16 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - Audit actions are `CREATE`, `UPDATE`, `VIEW`, `LOGIN`, and `LOGIN_FAILED`. Modules must use `logAction` for sensitive reads as well as writes.
 - Ids are cuids so they can be created in application code without a database round trip.
 - Next.js 16 calls the old middleware file `src/proxy.ts`. It only performs the optimistic role check.
-- The signed-in shell is a white and blue layout. The sidebar is grouped into Medical and Administrative. The top bar shows Teaching Hospital, the current user and role, a patient search box, unread critical-result alerts, and logout. The search box submits to `/patients?q=` for roles that can open Patients. It is disabled for the other roles. The alert link appears only when that user has an unread critical result.
+- The signed-in shell is a white and blue layout. The sidebar is grouped into Medical and Administrative. The top bar shows Teaching Hospital, the current user and role, a patient search box, unread critical-result alerts, unread signed-report alerts, and logout. The search box submits to `/patients?q=` for roles that can open Patients. It is disabled for the other roles. Each alert link appears only when that user has an unread alert of that kind.
 - Patients is the Master Patient Index. List search matches MRN, name, national ID, and phone, ten rows per page. Opening the list writes a `VIEW` audit row with `entityId` `list` and does not store the search text. Opening a profile writes a `VIEW` row for that patient id. Register writes `CREATE` with the MRN. Edit writes `UPDATE` with the names of changed fields, not the national ID value.
 - A new or edited patient warns when the national ID already exists, or when the same name and date of birth already exist. The user can open the existing chart or confirm and save anyway.
 - Only `RECEPTIONIST`, `NURSE`, `DOCTOR`, and `ADMIN` can register or edit. `LAB_TECH`, `RADIOLOGIST`, and `PHARMACIST` can search and open a profile. Billing, HR, and inventory cannot open Patients.
-- The patient profile tabs are Overview, EMR, Appointments, Admissions, Orders, Results, Imaging, and Billing. Overview, EMR, Appointments, Admissions, Orders, and Results have data. Imaging and Billing stay empty until those modules are built.
+- The patient profile tabs are Overview, EMR, Appointments, Admissions, Orders, Results, Imaging, and Billing. Overview, EMR, Appointments, Admissions, Orders, Results, and Imaging have data. Billing stays empty until that module is built.
 - The EMR is the chart on the patient profile EMR tab. `/emr` searches by MRN or name and opens that tab. Every chart screen shows a summary header: name, age, sex, MRN, allergies in red, and active problems.
 - A doctor writes the clinical note, assessment, plan, and ICD-10 diagnoses. A nurse writes vital signs, including the calculated BMI. Doctor, nurse, and admin can open encounters and maintain medications, allergies, immunizations, history, and the problem list. Other roles that can open the patient profile see a short message on the EMR tab.
 - Opening a chart writes a `VIEW` audit row for `EmrChart`. Opening an encounter writes `VIEW` for `Encounter`. Creates and edits write `CREATE` or `UPDATE` with field names, status, or the ICD-10 code. The audit row does not store the note text. Removing an entry is an `UPDATE` with `change: "removed"`.
 - Released laboratory results appear on the chart Lab results section and on the patient Results tab, with the flag and the technician comment. A trend chart is drawn when the same test has been released more than once. Results that are not released stay off the chart.
+- Signed radiology reports appear on the chart Imaging section and on the patient Imaging tab, with technique, findings, and impression. Draft reports stay off the chart. A role that can open Radiology also gets the PDF link.
 - Appointments live at `/appointments`. Clinic hours are per doctor, clinical department, and weekday. The seed gives the Attending Doctor hours in Emergency Medicine on every weekday, 09:00–13:00, in 20-minute slots. Running the seed again does not overwrite hours that were edited.
 - Booking chooses a department, then a doctor who has hours there, then a future slot from those hours, then a patient. A slot stays taken while the appointment is booked, checked in, in consultation, or completed. Cancel and no-show clear `slotKey` so it can be booked again. The same doctor cannot hold two blocking appointments that overlap, and the same patient cannot either.
 - Reception, nursing, and admin check in a booked visit. The appointment’s doctor, or an admin, starts the consultation. That creates an `OUTPATIENT` encounter for the appointment’s calendar date, links it, and opens the encounter. Starting again opens the same encounter. The doctor or an admin marks it completed. Reception, nursing, the doctor, and admin can cancel a booked, checked-in, or in-consultation visit, and can mark a booked or checked-in visit as a no-show. Cancelling leaves the encounter in place.
@@ -397,5 +411,7 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - The laboratory worklist at `/laboratory` lists lab orders, with STAT before urgent and routine. Filters are status and priority. A laboratory technician collects the specimen, which assigns the next accession number, stores the collection time and collector, and moves the order to In progress. The label page shows a Code 39 barcode of that accession and can be printed. Only a laboratory technician enters the result. The flag uses the reference range for the patient's sex and age group: inside the range is normal, outside it is high or low, and more than one full range-width beyond either end is critical. An unknown sex uses the wider of the female and male limits for that age group. The technician comment is stored on the result and is not copied into the audit log or the notification.
 - A pathologist verifies the result, and that person must be different from the user who entered it. Verification sets the release time, stores the turnaround in minutes, and marks the order completed. A critical flag notifies the ordering doctor. Opening the alert list marks those rows read. Doctors can open the worklist and the alerts. They do not enter or verify results. Admin does not enter or verify results either.
 - Collecting a specimen writes `CREATE` on `Specimen` with the order id and accession number. Saving a result writes `CREATE` or `UPDATE` on `LabResult` with the order id and flag. Verification writes `UPDATE` with the released status, flag, and turnaround. A critical notification writes `CREATE` on `Notification` with the order id and the doctor's user id. Opening the worklist or the alert list writes `VIEW`. Opening released results writes `VIEW` on `LabResult` with `scope: "released"`.
+- The radiology status board at `/radiology` lists radiology orders in columns: Ordered, Scheduled, Arrived, Scanned, Reported, and Delivered. STAT is first in each column. The study page reads the patient from the master patient index. A radiologist books a modality room and a time slot; the same room cannot hold two overlapping slots. Arrival, scanning, and the report follow in that order. Scanning stores an image key for PACS and links to `/pacs`. The report starts from the exam template. Saving it keeps a draft. Only a radiologist can sign. Signing marks the study delivered, completes the order, and notifies the ordering doctor. The signed report opens as a PDF with the Teaching Hospital header. Email report writes an audit row and does not send mail. Admin and the ordering doctor can open the board and the signed report. They do not schedule, scan, write, or sign.
+- Scheduling writes `CREATE` on `RadiologyStudy` with the order id, room id, and status. Each later step writes `UPDATE` with the status. Saving a report writes `CREATE` or `UPDATE` on `RadiologyReport` with the order id and `DRAFT` or `FINAL`. The report text stays out of the audit row. A signed report writes `CREATE` on `Notification` with the order id and the doctor's user id. Email report writes `CREATE` on `RadiologyEmail` with the order id and the doctor's user id. Opening the board, a study, the alert list, the chart imaging section, or the PDF writes `VIEW`.
 - Reports is an administrative summary for finance, HR, and inventory. Clinical roles do not see it.
-- Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, Admissions, Orders, Laboratory, and Admin still render “Coming soon”.
+- Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, Admissions, Orders, Laboratory, Radiology, and Admin still render “Coming soon”.

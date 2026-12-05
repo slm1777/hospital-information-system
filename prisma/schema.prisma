@@ -73,6 +73,9 @@ model User {
   enteredResults      LabResult[]    @relation("LabResultEntered")
   verifiedResults     LabResult[]    @relation("LabResultVerified")
   notifications       Notification[]
+  scheduledStudies    RadiologyStudy[]  @relation("StudyScheduled")
+  authoredReports     RadiologyReport[] @relation("ReportAuthored")
+  signedReports       RadiologyReport[] @relation("ReportSigned")
 }
 
 model AuditLog {
@@ -387,6 +390,7 @@ model RadiologyExam {
   bodyPart String
   price    Float
   orders   Order[]
+  template ReportTemplate?
 
   @@unique([modality, name])
 }
@@ -416,6 +420,7 @@ model Order {
   specimen         Specimen?
   labResult        LabResult?
   notifications    Notification[]
+  radiologyStudy   RadiologyStudy?
 
   @@index([patientId, orderedAt])
   @@index([encounterId, orderedAt])
@@ -468,17 +473,100 @@ model LabResult {
   @@index([releasedAt])
 }
 
+enum NotificationKind {
+  CRITICAL_LAB
+  RADIOLOGY_REPORT
+}
+
 model Notification {
-  id        String    @id @default(cuid())
+  id        String           @id @default(cuid())
   userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Restrict)
   orderId   String
-  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order     Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  kind      NotificationKind @default(CRITICAL_LAB)
   body      String
   readAt    DateTime?
-  createdAt DateTime  @default(now())
+  createdAt DateTime         @default(now())
 
   @@index([userId, readAt])
+}
+
+enum RadiologyStep {
+  ORDERED
+  SCHEDULED
+  ARRIVED
+  SCANNED
+  REPORTED
+  DELIVERED
+}
+
+enum ReportState {
+  DRAFT
+  FINAL
+}
+
+model ModalityRoom {
+  id          String          @id @default(cuid())
+  name        String
+  modality    ImagingModality
+  location    String
+  slotMinutes Int
+  studies     RadiologyStudy[]
+
+  @@unique([modality, name])
+}
+
+model RadiologyStudy {
+  id              String         @id @default(cuid())
+  orderId         String         @unique
+  order           Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  roomId          String?
+  room            ModalityRoom?  @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  status          RadiologyStep  @default(SCHEDULED)
+  scheduledStart  DateTime?
+  scheduledEnd    DateTime?
+  scheduledAt     DateTime?
+  arrivedAt       DateTime?
+  scannedAt       DateTime?
+  reportedAt      DateTime?
+  deliveredAt     DateTime?
+  pacsKey         String?        @unique
+  scheduledById   String?
+  scheduledBy     User?          @relation("StudyScheduled", fields: [scheduledById], references: [id], onDelete: Restrict)
+  report          RadiologyReport?
+
+  @@index([status])
+  @@index([roomId, scheduledStart])
+}
+
+model RadiologyReport {
+  id            String      @id @default(cuid())
+  studyId       String      @unique
+  study         RadiologyStudy @relation(fields: [studyId], references: [id], onDelete: Cascade)
+  technique     String
+  findings      String
+  impression    String
+  state         ReportState @default(DRAFT)
+  authoredById  String
+  authoredBy    User        @relation("ReportAuthored", fields: [authoredById], references: [id], onDelete: Restrict)
+  authoredAt    DateTime    @default(now())
+  signedById    String?
+  signedBy      User?       @relation("ReportSigned", fields: [signedById], references: [id], onDelete: Restrict)
+  signedAt      DateTime?
+  emailedAt     DateTime?
+
+  @@index([authoredById])
+  @@index([state])
+}
+
+model ReportTemplate {
+  id               String        @id @default(cuid())
+  radiologyExamId  String        @unique
+  radiologyExam    RadiologyExam @relation(fields: [radiologyExamId], references: [id], onDelete: Cascade)
+  technique        String
+  findings         String
+  impression       String
 }
 
 model Diagnosis {

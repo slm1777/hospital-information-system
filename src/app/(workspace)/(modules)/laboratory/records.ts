@@ -200,6 +200,7 @@ export async function verifyResult(actor: Actor, orderId: string) {
         data: {
           userId: order.orderedById,
           orderId: order.id,
+          kind: "CRITICAL_LAB",
           body: `${order.labTest!.name} (${order.labTest!.code}) is ${flag === "CRITICAL_HIGH" ? "critical high" : "critical low"} at ${order.labResult!.value} ${order.labResult!.unit}. ${order.patient.mrn}.`,
         },
       });

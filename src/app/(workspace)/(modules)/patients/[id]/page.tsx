@@ -6,6 +6,7 @@ import { PatientOrders } from "../../orders/patient-list";
 import { PatientAppointments } from "../../appointments/patient-list";
 import { EmrChart } from "../../emr/chart";
 import { ReleasedLabResults } from "../../laboratory/results";
+import { DeliveredImagingReports } from "../../radiology/imaging";
 import { logAction } from "@/lib/audit";
 import { canAccessModule, canEditPatients } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -133,6 +134,11 @@ async function PatientProfile({
         <section className="flex flex-col gap-3 rounded-lg border border-blue-100 bg-white p-4">
           <h3 className="text-lg font-semibold text-blue-950">Lab results</h3>
           <ReleasedLabResults patientId={patient.id} viewerId={user.id} />
+        </section>
+      ) : tab === "imaging" ? (
+        <section className="flex flex-col gap-3 rounded-lg border border-blue-100 bg-white p-4">
+          <h3 className="text-lg font-semibold text-blue-950">Imaging</h3>
+          <DeliveredImagingReports patientId={patient.id} viewerId={user.id} role={user.role} />
         </section>
       ) : tab === "overview" ? (
         <dl className="grid gap-4 rounded-lg border border-blue-100 bg-white p-4 sm:grid-cols-2">

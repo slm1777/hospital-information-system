@@ -4,6 +4,7 @@ import { logAction } from "@/lib/audit";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { ReleasedLabResults } from "../laboratory/results";
+import { DeliveredImagingReports } from "../radiology/imaging";
 import { formatDateOnly } from "../patients/schema";
 import { canMaintainChart } from "./access";
 import {
@@ -243,6 +244,10 @@ export async function EmrChart({
 
       <Section id="results" title="Lab results">
         <ReleasedLabResults patientId={patient.id} viewerId={viewerId} />
+      </Section>
+
+      <Section id="imaging" title="Imaging">
+        <DeliveredImagingReports patientId={patient.id} viewerId={viewerId} role={role} />
       </Section>
     </div>
   );

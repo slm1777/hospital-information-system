@@ -1,4 +1,4 @@
-import { BedType, DepartmentType, PrismaClient, Role, Weekday } from "@prisma/client";
+import { BedType, DepartmentType, ImagingModality, PrismaClient, Role, Weekday } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { icd10Codes } from "./icd10-codes";
 import { labCatalog } from "./lab-catalog";
@@ -175,10 +175,36 @@ async function main() {
   }
 
   for (const exam of radiologyCatalog) {
-    await prisma.radiologyExam.upsert({
+    const saved = await prisma.radiologyExam.upsert({
       where: { modality_name: { modality: exam.modality, name: exam.name } },
       update: { bodyPart: exam.bodyPart, price: exam.price },
       create: exam,
+    });
+    const title = `${exam.modality === "US" ? "Ultrasound" : exam.modality === "XRAY" ? "X-ray" : exam.modality} ${exam.name}`;
+    const template = {
+      technique: `${title} of the ${exam.bodyPart.toLowerCase()}, standard protocol.`,
+      findings: `Template findings for ${title}. Replace this sentence with the examination findings.`,
+      impression: `Template impression for ${title}. Replace this sentence with the conclusion.`,
+    };
+    await prisma.reportTemplate.upsert({
+      where: { radiologyExamId: saved.id },
+      update: template,
+      create: { radiologyExamId: saved.id, ...template },
+    });
+  }
+
+  const rooms: { name: string; modality: ImagingModality; location: string; slotMinutes: number }[] = [
+    { name: "X-ray 1", modality: ImagingModality.XRAY, location: "Radiology ground floor", slotMinutes: 20 },
+    { name: "X-ray 2", modality: ImagingModality.XRAY, location: "Radiology ground floor", slotMinutes: 20 },
+    { name: "CT 1", modality: ImagingModality.CT, location: "Radiology first floor", slotMinutes: 30 },
+    { name: "MRI 1", modality: ImagingModality.MRI, location: "Radiology first floor", slotMinutes: 45 },
+    { name: "Ultrasound 1", modality: ImagingModality.US, location: "Radiology ground floor", slotMinutes: 30 },
+  ];
+  for (const room of rooms) {
+    await prisma.modalityRoom.upsert({
+      where: { modality_name: { modality: room.modality, name: room.name } },
+      update: { location: room.location, slotMinutes: room.slotMinutes },
+      create: room,
     });
   }
 

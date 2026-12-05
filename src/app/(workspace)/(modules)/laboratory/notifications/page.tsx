@@ -16,13 +16,13 @@ export default function NotificationsPage() {
 async function CriticalAlerts() {
   const user = await requireModule("laboratory");
   const alerts = await prisma.notification.findMany({
-    where: { userId: user.id },
+    where: { userId: user.id, kind: "CRITICAL_LAB" },
     orderBy: { createdAt: "desc" },
     take: 30,
     include: { order: { select: { id: true, patientId: true } } },
   });
   await prisma.notification.updateMany({
-    where: { userId: user.id, readAt: null },
+    where: { userId: user.id, kind: "CRITICAL_LAB", readAt: null },
     data: { readAt: new Date() },
   });
   await logAction({
