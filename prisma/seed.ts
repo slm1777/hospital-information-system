@@ -1,6 +1,8 @@
 import { BedType, DepartmentType, PrismaClient, Role, Weekday } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { icd10Codes } from "./icd10-codes";
+import { labCatalog } from "./lab-catalog";
+import { radiologyCatalog } from "./radiology-catalog";
 
 const prisma = new PrismaClient();
 
@@ -125,6 +127,52 @@ async function main() {
       where: { code: entry.code },
       update: { description: entry.description },
       create: entry,
+    });
+  }
+
+  for (const entry of labCatalog) {
+    const test = await prisma.labTest.upsert({
+      where: { code: entry.code },
+      update: {
+        name: entry.name,
+        specimenType: entry.specimenType,
+        unit: entry.unit,
+        price: entry.price,
+      },
+      create: {
+        code: entry.code,
+        name: entry.name,
+        specimenType: entry.specimenType,
+        unit: entry.unit,
+        price: entry.price,
+      },
+    });
+    for (const range of entry.ranges) {
+      await prisma.labReferenceRange.upsert({
+        where: {
+          labTestId_sex_ageGroup: {
+            labTestId: test.id,
+            sex: range.sex,
+            ageGroup: range.ageGroup,
+          },
+        },
+        update: { low: range.low, high: range.high },
+        create: {
+          labTestId: test.id,
+          sex: range.sex,
+          ageGroup: range.ageGroup,
+          low: range.low,
+          high: range.high,
+        },
+      });
+    }
+  }
+
+  for (const exam of radiologyCatalog) {
+    await prisma.radiologyExam.upsert({
+      where: { modality_name: { modality: exam.modality, name: exam.name } },
+      update: { bodyPart: exam.bodyPart, price: exam.price },
+      create: exam,
     });
   }
 

@@ -47,6 +47,7 @@ src/app/(workspace)/(modules)/patients/   Master Patient Index: list, register, 
 src/app/(workspace)/(modules)/emr/        Chart screens, forms, and ICD-10 search used by the patient EMR tab
 src/app/(workspace)/(modules)/appointments/  Clinic hours, booking, today’s queue, and the patient Appointments tab
 src/app/(workspace)/(modules)/admissions/  Wards, bed board, admit, transfer, discharge, and the patient Admissions tab
+src/app/(workspace)/(modules)/orders/  Order entry from an encounter, catalogs, and the patient Orders tab
 src/app/login/             Sign-in page
 src/app/access-denied/     Shown when a role cannot open a page
 src/components/app-shell.tsx  Sidebar and top bar
@@ -71,7 +72,7 @@ The signed-in shell groups navigation into Medical and Administrative. The hospi
 | EMR | Medical | `/emr` | Patient chart on the profile EMR tab; `/emr` searches for a chart |
 | Appointments | Medical | `/appointments` | Clinic hours, booking, today’s queue, and the daily calendar |
 | Admissions and beds | Medical | `/admissions` | Bed board, admit, transfer, discharge, and the census |
-| Orders | Medical | `/orders` | Coming soon |
+| Orders | Medical | `/orders` | Lab, radiology, and medication orders from an encounter |
 | Laboratory (LIS) | Medical | `/laboratory` | Coming soon |
 | Radiology (RIS) | Medical | `/radiology` | Coming soon |
 | PACS | Medical | `/pacs` | Coming soon |
@@ -123,7 +124,7 @@ Pages and route handlers check the same map again. The proxy does not query the 
 
 Implemented in `prisma/schema.prisma`.
 
-Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`.
+Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`.
 
 ### Department
 
@@ -300,6 +301,33 @@ One inpatient stay. `activeKey` is the patient id while the stay is open and is 
 
 One row per bed the patient occupied during the admission. `startedAt` and optional `endedAt`. The open stay has an empty end time. Transfer closes the current row and adds the next one.
 
+### LabTest
+
+Catalog of orderable tests. `code` is unique. `price` is the catalog amount the billing charge will use. Reference ranges live on `LabReferenceRange`: low and high for a sex (`FEMALE` or `MALE`) and an age group (`NEONATE` under 1 month, `CHILD` under 18 years, `ADULT`). The seed loads 20 common tests. Running the seed again refreshes names, prices, and ranges.
+
+### RadiologyExam
+
+`name` is unique within a modality: `XRAY`, `CT`, `MRI`, or `US`. `bodyPart` and `price` complete the catalog. The seed loads 20 exams.
+
+### Order
+
+The request a doctor places on an encounter. Laboratory, radiology, and pharmacy will later move it from Ordered to In progress and Completed.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | String | cuid |
+| patientId | String | |
+| encounterId | String | The encounter it was placed on |
+| orderedById | String | The signed-in doctor. An admin order is attributed to the encounter's doctor |
+| type | OrderType | `LAB`, `RADIOLOGY`, or `MEDICATION` |
+| priority | OrderPriority | `ROUTINE`, `URGENT`, or `STAT` |
+| status | OrderStatus | `ORDERED`, `IN_PROGRESS`, `COMPLETED`, or `CANCELLED`. New orders start as `ORDERED` |
+| clinicalNotes | String | Optional. Not copied into the audit log |
+| labTestId | String, optional | Set for a lab order |
+| radiologyExamId | String, optional | Set for a radiology order |
+| medicationName, dose, route, frequency | String | Set for a medication order. There is no medication catalog yet |
+| orderedAt, updatedAt | DateTime | |
+
 ### BloodGroup
 
 `A_POSITIVE`, `A_NEGATIVE`, `B_POSITIVE`, `B_NEGATIVE`, `AB_POSITIVE`, `AB_NEGATIVE`, `O_POSITIVE`, `O_NEGATIVE`, `UNKNOWN`
@@ -335,7 +363,7 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - Patients is the Master Patient Index. List search matches MRN, name, national ID, and phone, ten rows per page. Opening the list writes a `VIEW` audit row with `entityId` `list` and does not store the search text. Opening a profile writes a `VIEW` row for that patient id. Register writes `CREATE` with the MRN. Edit writes `UPDATE` with the names of changed fields, not the national ID value.
 - A new or edited patient warns when the national ID already exists, or when the same name and date of birth already exist. The user can open the existing chart or confirm and save anyway.
 - Only `RECEPTIONIST`, `NURSE`, `DOCTOR`, and `ADMIN` can register or edit. `LAB_TECH`, `RADIOLOGIST`, and `PHARMACIST` can search and open a profile. Billing, HR, and inventory cannot open Patients.
-- The patient profile tabs are Overview, EMR, Appointments, Admissions, Orders, Results, Imaging, and Billing. Overview, EMR, Appointments, and Admissions have data. The other tabs stay empty until those modules are built.
+- The patient profile tabs are Overview, EMR, Appointments, Admissions, Orders, Results, Imaging, and Billing. Overview, EMR, Appointments, Admissions, and Orders have data. The other tabs stay empty until those modules are built.
 - The EMR is the chart on the patient profile EMR tab. `/emr` searches by MRN or name and opens that tab. Every chart screen shows a summary header: name, age, sex, MRN, allergies in red, and active problems.
 - A doctor writes the clinical note, assessment, plan, and ICD-10 diagnoses. A nurse writes vital signs, including the calculated BMI. Doctor, nurse, and admin can open encounters and maintain medications, allergies, immunizations, history, and the problem list. Other roles that can open the patient profile see a short message on the EMR tab.
 - Opening a chart writes a `VIEW` audit row for `EmrChart`. Opening an encounter writes `VIEW` for `Encounter`. Creates and edits write `CREATE` or `UPDATE` with field names, status, or the ICD-10 code. The audit row does not store the note text. Removing an entry is an `UPDATE` with `change: "removed"`.
@@ -350,5 +378,7 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - Admit chooses a patient, an admitting doctor, a diagnosis, and an available bed. That opens an `INPATIENT` encounter for the calendar date and keeps the diagnosis on the admission. A second open admission for the same patient is rejected, and so is a bed that is not available. Transfer moves the patient to another available bed, keeps every stay, and sends the vacated bed to cleaning. Discharge stores the summary and sends the current bed to cleaning. A nurse, or an admin, marks a cleaning or maintenance bed available. A nurse or admin can also place an available bed in maintenance.
 - The patient profile Admissions tab lists that patient’s stays for roles that can open Admissions. Other roles that can open the profile see a short message.
 - Admitting writes `CREATE` on `Admission` with the patient id, doctor id, and bed id, and `CREATE` on `Encounter` with the admission id and patient id. Transfer and discharge write `UPDATE` with bed ids or the status. A bed status change writes `UPDATE` on `Bed`. Opening the census, the board, an admission, or the profile tab writes `VIEW`. Those rows do not store the diagnosis or the discharge summary.
+- Orders are placed from an encounter by a doctor or an admin. A nurse can read them. The encounter shows lab, radiology, and medication forms, and the reference range for the patient's sex and age group when the catalog has one. `/orders` lists recent orders. The patient profile Orders tab lists every order and its status for roles that can open Orders. Other roles that can open the profile see a short message. A doctor or admin can cancel an order that is still Ordered.
+- Placing an order calls `prepareOrderCharge()` in the orders module. That function is the billing hook: it returns the order id, patient id, encounter id, catalog amount, and item code, and does not write a charge yet. Medication amount stays empty until pharmacy prices the order. The `CREATE` audit row stores the type, priority, patient id, encounter id, and catalog id. It does not store the clinical notes. Cancelling writes `UPDATE` with the status. Opening the order list, the encounter orders, or the profile tab writes `VIEW`.
 - Reports is an administrative summary for finance, HR, and inventory. Clinical roles do not see it.
-- Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, Admissions, and Admin still render “Coming soon”.
+- Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, Admissions, Orders, and Admin still render “Coming soon”.

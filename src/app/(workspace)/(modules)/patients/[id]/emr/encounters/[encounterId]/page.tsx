@@ -9,6 +9,7 @@ import { removeDiagnosis, updateEncounterVisit } from "@/app/(workspace)/(module
 import { AddDiagnosisForm, EncounterNoteForm, EncounterVisitForm, VitalsForm } from "@/app/(workspace)/(modules)/emr/forms";
 import { formatBmi } from "@/app/(workspace)/(modules)/emr/format";
 import { EmrHeader } from "@/app/(workspace)/(modules)/emr/header";
+import { EncounterOrders } from "@/app/(workspace)/(modules)/orders/encounter-orders";
 import { formatDateOnly } from "../../../../schema";
 
 export default function EncounterPage({
@@ -16,7 +17,7 @@ export default function EncounterPage({
   searchParams,
 }: {
   params: Promise<{ id: string; encounterId: string }>;
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; error?: string }>;
 }) {
   return (
     <Suspense fallback={<p className="p-6 text-sm text-slate-600">Loading…</p>}>
@@ -30,11 +31,12 @@ async function EncounterRecord({
   searchParams,
 }: {
   params: Promise<{ id: string; encounterId: string }>;
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; error?: string }>;
 }) {
   const user = await requireModule("emr");
   const { id, encounterId } = await params;
-  const query = (await searchParams).q?.trim() ?? "";
+  const queryParams = await searchParams;
+  const query = queryParams.q?.trim() ?? "";
   const encounter = await prisma.encounter.findFirst({
     where: { id: encounterId, patientId: id },
     include: {
@@ -225,6 +227,16 @@ async function EncounterRecord({
           </div>
         ) : null}
       </section>
+
+      <EncounterOrders
+        patientId={encounter.patientId}
+        encounterId={encounter.id}
+        dateOfBirth={encounter.patient.dateOfBirth}
+        sex={encounter.patient.sex}
+        role={user.role}
+        viewerId={user.id}
+        error={queryParams.error}
+      />
     </main>
   );
 }

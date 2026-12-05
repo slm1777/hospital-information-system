@@ -67,6 +67,7 @@ model User {
   schedules    DoctorSchedule[]
   appointments Appointment[]
   admissions   Admission[]
+  ordersPlaced Order[]
 }
 
 model AuditLog {
@@ -109,6 +110,7 @@ model Patient {
   history               ClinicalHistory?
   appointments          Appointment[]
   admissions            Admission[]
+  orders                Order[]
 
   @@index([nationalId])
   @@index([fullName, dateOfBirth])
@@ -175,6 +177,7 @@ model Encounter {
   diagnoses               Diagnosis[]
   appointment             Appointment?
   admission               Admission?
+  orders                  Order[]
 
   @@index([patientId, visitDate])
   @@index([doctorId])
@@ -315,6 +318,100 @@ model BedStay {
 
   @@index([admissionId, startedAt])
   @@index([bedId, startedAt])
+}
+
+enum OrderType {
+  LAB
+  RADIOLOGY
+  MEDICATION
+}
+
+enum OrderPriority {
+  ROUTINE
+  URGENT
+  STAT
+}
+
+enum OrderStatus {
+  ORDERED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum AgeGroup {
+  NEONATE
+  CHILD
+  ADULT
+}
+
+enum ImagingModality {
+  XRAY
+  CT
+  MRI
+  US
+}
+
+model LabTest {
+  id           String              @id @default(cuid())
+  code         String              @unique
+  name         String
+  specimenType String
+  unit         String
+  price        Float
+  ranges       LabReferenceRange[]
+  orders       Order[]
+}
+
+model LabReferenceRange {
+  id        String   @id @default(cuid())
+  labTestId String
+  labTest   LabTest  @relation(fields: [labTestId], references: [id], onDelete: Cascade)
+  sex       Sex
+  ageGroup  AgeGroup
+  low       Float
+  high      Float
+
+  @@unique([labTestId, sex, ageGroup])
+}
+
+model RadiologyExam {
+  id       String          @id @default(cuid())
+  name     String
+  modality ImagingModality
+  bodyPart String
+  price    Float
+  orders   Order[]
+
+  @@unique([modality, name])
+}
+
+model Order {
+  id               String         @id @default(cuid())
+  patientId        String
+  patient          Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  encounterId      String
+  encounter        Encounter      @relation(fields: [encounterId], references: [id], onDelete: Cascade)
+  orderedById      String
+  orderedBy        User           @relation(fields: [orderedById], references: [id], onDelete: Restrict)
+  type             OrderType
+  priority         OrderPriority
+  status           OrderStatus    @default(ORDERED)
+  clinicalNotes    String         @default("")
+  labTestId        String?
+  labTest          LabTest?       @relation(fields: [labTestId], references: [id], onDelete: Restrict)
+  radiologyExamId  String?
+  radiologyExam    RadiologyExam? @relation(fields: [radiologyExamId], references: [id], onDelete: Restrict)
+  medicationName   String         @default("")
+  dose             String         @default("")
+  route            String         @default("")
+  frequency        String         @default("")
+  orderedAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([patientId, orderedAt])
+  @@index([encounterId, orderedAt])
+  @@index([type, status])
 }
 
 model Diagnosis {
