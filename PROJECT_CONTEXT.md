@@ -48,6 +48,7 @@ src/app/(workspace)/(modules)/emr/        Chart screens, forms, and ICD-10 searc
 src/app/(workspace)/(modules)/appointments/  Clinic hours, booking, today’s queue, and the patient Appointments tab
 src/app/(workspace)/(modules)/admissions/  Wards, bed board, admit, transfer, discharge, and the patient Admissions tab
 src/app/(workspace)/(modules)/orders/  Order entry from an encounter, catalogs, and the patient Orders tab
+src/app/(workspace)/(modules)/laboratory/  Lab worklist, specimens, results, verification, and released results
 src/app/login/             Sign-in page
 src/app/access-denied/     Shown when a role cannot open a page
 src/components/app-shell.tsx  Sidebar and top bar
@@ -73,7 +74,7 @@ The signed-in shell groups navigation into Medical and Administrative. The hospi
 | Appointments | Medical | `/appointments` | Clinic hours, booking, today’s queue, and the daily calendar |
 | Admissions and beds | Medical | `/admissions` | Bed board, admit, transfer, discharge, and the census |
 | Orders | Medical | `/orders` | Lab, radiology, and medication orders from an encounter |
-| Laboratory (LIS) | Medical | `/laboratory` | Coming soon |
+| Laboratory (LIS) | Medical | `/laboratory` | Worklist, specimen labels, result entry, and verification |
 | Radiology (RIS) | Medical | `/radiology` | Coming soon |
 | PACS | Medical | `/pacs` | Coming soon |
 | Pharmacy | Medical | `/pharmacy` | Coming soon |
@@ -101,7 +102,7 @@ The sidebar and home table show only rows this map allows.
 | Appointments | RECEPTIONIST, DOCTOR, NURSE |
 | Admissions and beds | RECEPTIONIST, DOCTOR, NURSE |
 | Orders | DOCTOR, NURSE |
-| Laboratory | DOCTOR, LAB_TECH |
+| Laboratory | DOCTOR, LAB_TECH, PATHOLOGIST |
 | Radiology | DOCTOR, RADIOLOGIST |
 | PACS | DOCTOR, RADIOLOGIST |
 | Pharmacy | DOCTOR, PHARMACIST |
@@ -124,7 +125,7 @@ Pages and route handlers check the same map again. The proxy does not query the 
 
 Implemented in `prisma/schema.prisma`.
 
-Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`.
+Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`.
 
 ### Department
 
@@ -148,7 +149,7 @@ Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, 
 
 ### Role
 
-`ADMIN`, `DOCTOR`, `NURSE`, `LAB_TECH`, `RADIOLOGIST`, `PHARMACIST`, `RECEPTIONIST`, `ACCOUNTANT`, `HR_OFFICER`, `INVENTORY_MANAGER`
+`ADMIN`, `DOCTOR`, `NURSE`, `LAB_TECH`, `PATHOLOGIST`, `RADIOLOGIST`, `PHARMACIST`, `RECEPTIONIST`, `ACCOUNTANT`, `HR_OFFICER`, `INVENTORY_MANAGER`
 
 ### AuditLog
 
@@ -311,7 +312,7 @@ Catalog of orderable tests. `code` is unique. `price` is the catalog amount the 
 
 ### Order
 
-The request a doctor places on an encounter. Laboratory, radiology, and pharmacy will later move it from Ordered to In progress and Completed.
+The request a doctor places on an encounter. Collecting a lab specimen moves a lab order to In progress. Releasing the result moves it to Completed. Radiology and pharmacy still leave their orders at Ordered.
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -328,6 +329,18 @@ The request a doctor places on an encounter. Laboratory, radiology, and pharmacy
 | medicationName, dose, route, frequency | String | Set for a medication order. There is no medication catalog yet |
 | orderedAt, updatedAt | DateTime | |
 
+### Specimen
+
+One specimen per lab order. `accessionNumber` is unique (`ACC-000001` and so on). `collectedAt` and `collectedById` record who drew it.
+
+### LabResult
+
+One result per lab order. `value`, `unit`, and `comment` are what the technician entered. `referenceLow` and `referenceHigh` freeze the range used for the flag. `flag` is `NORMAL`, `LOW`, `HIGH`, `CRITICAL_LOW`, or `CRITICAL_HIGH`. `enteredById` is the technician. `verifiedById`, `verifiedAt`, and `releasedAt` stay empty until a pathologist releases the result. `turnaroundMinutes` is the whole minutes from `orderedAt` to `releasedAt`.
+
+### Notification
+
+A critical released result creates one row for the ordering doctor. `body` names the test, flag, value, unit, and MRN. `readAt` is empty until that doctor opens the alert list.
+
 ### BloodGroup
 
 `A_POSITIVE`, `A_NEGATIVE`, `B_POSITIVE`, `B_NEGATIVE`, `AB_POSITIVE`, `AB_NEGATIVE`, `O_POSITIVE`, `O_NEGATIVE`, `UNKNOWN`
@@ -340,6 +353,7 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 | doctor@hospital.test | DOCTOR |
 | nurse@hospital.test | NURSE |
 | lab@hospital.test | LAB_TECH |
+| pathologist@hospital.test | PATHOLOGIST |
 | radiologist@hospital.test | RADIOLOGIST |
 | pharmacist@hospital.test | PHARMACIST |
 | receptionist@hospital.test | RECEPTIONIST |
@@ -359,15 +373,15 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - Audit actions are `CREATE`, `UPDATE`, `VIEW`, `LOGIN`, and `LOGIN_FAILED`. Modules must use `logAction` for sensitive reads as well as writes.
 - Ids are cuids so they can be created in application code without a database round trip.
 - Next.js 16 calls the old middleware file `src/proxy.ts`. It only performs the optimistic role check.
-- The signed-in shell is a white and blue layout. The sidebar is grouped into Medical and Administrative. The top bar shows Teaching Hospital, the current user and role, a patient search box, and logout. The search box submits to `/patients?q=` for roles that can open Patients. It is disabled for the other roles.
+- The signed-in shell is a white and blue layout. The sidebar is grouped into Medical and Administrative. The top bar shows Teaching Hospital, the current user and role, a patient search box, unread critical-result alerts, and logout. The search box submits to `/patients?q=` for roles that can open Patients. It is disabled for the other roles. The alert link appears only when that user has an unread critical result.
 - Patients is the Master Patient Index. List search matches MRN, name, national ID, and phone, ten rows per page. Opening the list writes a `VIEW` audit row with `entityId` `list` and does not store the search text. Opening a profile writes a `VIEW` row for that patient id. Register writes `CREATE` with the MRN. Edit writes `UPDATE` with the names of changed fields, not the national ID value.
 - A new or edited patient warns when the national ID already exists, or when the same name and date of birth already exist. The user can open the existing chart or confirm and save anyway.
 - Only `RECEPTIONIST`, `NURSE`, `DOCTOR`, and `ADMIN` can register or edit. `LAB_TECH`, `RADIOLOGIST`, and `PHARMACIST` can search and open a profile. Billing, HR, and inventory cannot open Patients.
-- The patient profile tabs are Overview, EMR, Appointments, Admissions, Orders, Results, Imaging, and Billing. Overview, EMR, Appointments, Admissions, and Orders have data. The other tabs stay empty until those modules are built.
+- The patient profile tabs are Overview, EMR, Appointments, Admissions, Orders, Results, Imaging, and Billing. Overview, EMR, Appointments, Admissions, Orders, and Results have data. Imaging and Billing stay empty until those modules are built.
 - The EMR is the chart on the patient profile EMR tab. `/emr` searches by MRN or name and opens that tab. Every chart screen shows a summary header: name, age, sex, MRN, allergies in red, and active problems.
 - A doctor writes the clinical note, assessment, plan, and ICD-10 diagnoses. A nurse writes vital signs, including the calculated BMI. Doctor, nurse, and admin can open encounters and maintain medications, allergies, immunizations, history, and the problem list. Other roles that can open the patient profile see a short message on the EMR tab.
 - Opening a chart writes a `VIEW` audit row for `EmrChart`. Opening an encounter writes `VIEW` for `Encounter`. Creates and edits write `CREATE` or `UPDATE` with field names, status, or the ICD-10 code. The audit row does not store the note text. Removing an entry is an `UPDATE` with `change: "removed"`.
-- Laboratory results on the chart are a read-only placeholder until the LIS is built.
+- Released laboratory results appear on the chart Lab results section and on the patient Results tab, with the flag and the technician comment. A trend chart is drawn when the same test has been released more than once. Results that are not released stay off the chart.
 - Appointments live at `/appointments`. Clinic hours are per doctor, clinical department, and weekday. The seed gives the Attending Doctor hours in Emergency Medicine on every weekday, 09:00–13:00, in 20-minute slots. Running the seed again does not overwrite hours that were edited.
 - Booking chooses a department, then a doctor who has hours there, then a future slot from those hours, then a patient. A slot stays taken while the appointment is booked, checked in, in consultation, or completed. Cancel and no-show clear `slotKey` so it can be booked again. The same doctor cannot hold two blocking appointments that overlap, and the same patient cannot either.
 - Reception, nursing, and admin check in a booked visit. The appointment’s doctor, or an admin, starts the consultation. That creates an `OUTPATIENT` encounter for the appointment’s calendar date, links it, and opens the encounter. Starting again opens the same encounter. The doctor or an admin marks it completed. Reception, nursing, the doctor, and admin can cancel a booked, checked-in, or in-consultation visit, and can mark a booked or checked-in visit as a no-show. Cancelling leaves the encounter in place.
@@ -380,5 +394,8 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - Admitting writes `CREATE` on `Admission` with the patient id, doctor id, and bed id, and `CREATE` on `Encounter` with the admission id and patient id. Transfer and discharge write `UPDATE` with bed ids or the status. A bed status change writes `UPDATE` on `Bed`. Opening the census, the board, an admission, or the profile tab writes `VIEW`. Those rows do not store the diagnosis or the discharge summary.
 - Orders are placed from an encounter by a doctor or an admin. A nurse can read them. The encounter shows lab, radiology, and medication forms, and the reference range for the patient's sex and age group when the catalog has one. `/orders` lists recent orders. The patient profile Orders tab lists every order and its status for roles that can open Orders. Other roles that can open the profile see a short message. A doctor or admin can cancel an order that is still Ordered.
 - Placing an order calls `prepareOrderCharge()` in the orders module. That function is the billing hook: it returns the order id, patient id, encounter id, catalog amount, and item code, and does not write a charge yet. Medication amount stays empty until pharmacy prices the order. The `CREATE` audit row stores the type, priority, patient id, encounter id, and catalog id. It does not store the clinical notes. Cancelling writes `UPDATE` with the status. Opening the order list, the encounter orders, or the profile tab writes `VIEW`.
+- The laboratory worklist at `/laboratory` lists lab orders, with STAT before urgent and routine. Filters are status and priority. A laboratory technician collects the specimen, which assigns the next accession number, stores the collection time and collector, and moves the order to In progress. The label page shows a Code 39 barcode of that accession and can be printed. Only a laboratory technician enters the result. The flag uses the reference range for the patient's sex and age group: inside the range is normal, outside it is high or low, and more than one full range-width beyond either end is critical. An unknown sex uses the wider of the female and male limits for that age group. The technician comment is stored on the result and is not copied into the audit log or the notification.
+- A pathologist verifies the result, and that person must be different from the user who entered it. Verification sets the release time, stores the turnaround in minutes, and marks the order completed. A critical flag notifies the ordering doctor. Opening the alert list marks those rows read. Doctors can open the worklist and the alerts. They do not enter or verify results. Admin does not enter or verify results either.
+- Collecting a specimen writes `CREATE` on `Specimen` with the order id and accession number. Saving a result writes `CREATE` or `UPDATE` on `LabResult` with the order id and flag. Verification writes `UPDATE` with the released status, flag, and turnaround. A critical notification writes `CREATE` on `Notification` with the order id and the doctor's user id. Opening the worklist or the alert list writes `VIEW`. Opening released results writes `VIEW` on `LabResult` with `scope: "released"`.
 - Reports is an administrative summary for finance, HR, and inventory. Clinical roles do not see it.
-- Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, Admissions, Orders, and Admin still render “Coming soon”.
+- Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, Admissions, Orders, Laboratory, and Admin still render “Coming soon”.

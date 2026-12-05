@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { logAction } from "@/lib/audit";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { ReleasedLabResults } from "../laboratory/results";
 import { formatDateOnly } from "../patients/schema";
 import { canMaintainChart } from "./access";
 import {
@@ -241,9 +242,7 @@ export async function EmrChart({
       </Section>
 
       <Section id="results" title="Lab results">
-        <p className="text-sm text-slate-600">
-          Laboratory results will be listed here when the laboratory information system records them.
-        </p>
+        <ReleasedLabResults patientId={patient.id} viewerId={viewerId} />
       </Section>
     </div>
   );

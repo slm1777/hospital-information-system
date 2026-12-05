@@ -11,10 +11,12 @@ import {
 export function AppShell({
   name,
   role,
+  alerts,
   children,
 }: {
   name: string;
   role: AppRole;
+  alerts?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -24,6 +26,7 @@ export function AppShell({
       roleLabel={roleLabels[role]}
       sections={navigationForRole(role)}
       canSearchPatients={canAccessModule(role, "patients")}
+      alerts={alerts}
     >
       {children}
     </AppFrame>

@@ -5,6 +5,7 @@ import { PatientAdmissions } from "../../admissions/patient-list";
 import { PatientOrders } from "../../orders/patient-list";
 import { PatientAppointments } from "../../appointments/patient-list";
 import { EmrChart } from "../../emr/chart";
+import { ReleasedLabResults } from "../../laboratory/results";
 import { logAction } from "@/lib/audit";
 import { canAccessModule, canEditPatients } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -128,6 +129,11 @@ async function PatientProfile({
             Doctors and nurses keep the order list on this tab.
           </p>
         )
+      ) : tab === "results" ? (
+        <section className="flex flex-col gap-3 rounded-lg border border-blue-100 bg-white p-4">
+          <h3 className="text-lg font-semibold text-blue-950">Lab results</h3>
+          <ReleasedLabResults patientId={patient.id} viewerId={user.id} />
+        </section>
       ) : tab === "overview" ? (
         <dl className="grid gap-4 rounded-lg border border-blue-100 bg-white p-4 sm:grid-cols-2">
           <Item label="National ID" value={patient.nationalId} />

@@ -35,6 +35,7 @@ enum Role {
   DOCTOR
   NURSE
   LAB_TECH
+  PATHOLOGIST
   RADIOLOGIST
   PHARMACIST
   RECEPTIONIST
@@ -67,7 +68,11 @@ model User {
   schedules    DoctorSchedule[]
   appointments Appointment[]
   admissions   Admission[]
-  ordersPlaced Order[]
+  ordersPlaced       Order[]
+  specimensCollected  Specimen[]
+  enteredResults      LabResult[]    @relation("LabResultEntered")
+  verifiedResults     LabResult[]    @relation("LabResultVerified")
+  notifications       Notification[]
 }
 
 model AuditLog {
@@ -408,10 +413,72 @@ model Order {
   frequency        String         @default("")
   orderedAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
+  specimen         Specimen?
+  labResult        LabResult?
+  notifications    Notification[]
 
   @@index([patientId, orderedAt])
   @@index([encounterId, orderedAt])
   @@index([type, status])
+}
+
+enum ResultFlag {
+  NORMAL
+  LOW
+  HIGH
+  CRITICAL_LOW
+  CRITICAL_HIGH
+}
+
+model Specimen {
+  id               String    @id @default(cuid())
+  accessionNumber  String    @unique
+  orderId          String    @unique
+  order            Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  collectedAt      DateTime
+  collectedById    String
+  collectedBy      User      @relation(fields: [collectedById], references: [id], onDelete: Restrict)
+  result           LabResult?
+
+  @@index([collectedById])
+}
+
+model LabResult {
+  id                 String     @id @default(cuid())
+  orderId            String     @unique
+  order              Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  specimenId         String     @unique
+  specimen           Specimen   @relation(fields: [specimenId], references: [id], onDelete: Cascade)
+  value              Float
+  unit               String
+  referenceLow       Float
+  referenceHigh      Float
+  flag               ResultFlag
+  comment            String     @default("")
+  enteredById        String
+  enteredBy          User       @relation("LabResultEntered", fields: [enteredById], references: [id], onDelete: Restrict)
+  enteredAt          DateTime   @default(now())
+  verifiedById       String?
+  verifiedBy         User?      @relation("LabResultVerified", fields: [verifiedById], references: [id], onDelete: Restrict)
+  verifiedAt         DateTime?
+  releasedAt         DateTime?
+  turnaroundMinutes  Int?
+
+  @@index([enteredById])
+  @@index([releasedAt])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  orderId   String
+  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  body      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
 }
 
 model Diagnosis {

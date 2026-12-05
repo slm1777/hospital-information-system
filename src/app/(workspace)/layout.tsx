@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from "react";
+import { CriticalResultAlert } from "@/app/(workspace)/(modules)/laboratory/alerts";
 import { AppShell } from "@/components/app-shell";
 import { requireUser } from "@/lib/session";
 
@@ -14,7 +15,11 @@ async function WorkspaceFrame({ children }: { children: ReactNode }) {
   const user = await requireUser();
 
   return (
-    <AppShell name={user.name ?? user.email ?? "User"} role={user.role}>
+    <AppShell
+      name={user.name ?? user.email ?? "User"}
+      role={user.role}
+      alerts={<CriticalResultAlert userId={user.id} />}
+    >
       {children}
     </AppShell>
   );

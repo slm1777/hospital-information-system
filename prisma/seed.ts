@@ -46,6 +46,12 @@ const users: { name: string; email: string; role: Role; department: string }[] =
       department: "Laboratory",
     },
     {
+      name: "Pathologist",
+      email: "pathologist@hospital.test",
+      role: Role.PATHOLOGIST,
+      department: "Laboratory",
+    },
+    {
       name: "Staff Radiologist",
       email: "radiologist@hospital.test",
       role: Role.RADIOLOGIST,

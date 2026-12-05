@@ -14,6 +14,7 @@ export function AppFrame({
   roleLabel,
   sections,
   canSearchPatients,
+  alerts,
   children,
 }: {
   hospitalName: string;
@@ -21,6 +22,7 @@ export function AppFrame({
   roleLabel: string;
   sections: { label: string; items: NavItem[] }[];
   canSearchPatients: boolean;
+  alerts?: ReactNode;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -106,6 +108,7 @@ export function AppFrame({
               className="h-9 w-full rounded-md border border-blue-100 bg-slate-50 px-3 text-sm outline-none placeholder:text-slate-400 focus:border-blue-400 disabled:cursor-not-allowed disabled:opacity-60"
             />
           </form>
+          {alerts}
           <div className="min-w-0 text-right">
             <p className="truncate text-sm font-medium">{userName}</p>
             <p className="truncate text-xs text-slate-500">{roleLabel}</p>
