@@ -44,10 +44,12 @@ enum Role {
 }
 
 model Department {
-  id    String         @id @default(cuid())
-  name  String         @unique
-  type  DepartmentType
-  users User[]
+  id           String           @id @default(cuid())
+  name         String           @unique
+  type         DepartmentType
+  users        User[]
+  schedules    DoctorSchedule[]
+  appointments Appointment[]
 }
 
 model User {
@@ -61,6 +63,8 @@ model User {
   active       Boolean     @default(true)
   auditLogs    AuditLog[]
   encounters   Encounter[]
+  schedules    DoctorSchedule[]
+  appointments Appointment[]
 }
 
 model AuditLog {
@@ -101,6 +105,7 @@ model Patient {
   immunizations         Immunization[]
   problems              Problem[]
   history               ClinicalHistory?
+  appointments          Appointment[]
 
   @@index([nationalId])
   @@index([fullName, dateOfBirth])
@@ -165,9 +170,66 @@ model Encounter {
   createdAt               DateTime       @default(now())
   updatedAt               DateTime       @updatedAt
   diagnoses               Diagnosis[]
+  appointment             Appointment?
 
   @@index([patientId, visitDate])
   @@index([doctorId])
+}
+
+enum Weekday {
+  SUNDAY
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+}
+
+enum AppointmentStatus {
+  BOOKED
+  CHECKED_IN
+  IN_CONSULTATION
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+model DoctorSchedule {
+  id            String     @id @default(cuid())
+  doctorId      String
+  doctor        User       @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  departmentId  String
+  department    Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  weekday       Weekday
+  startMinutes  Int
+  endMinutes    Int
+  slotMinutes   Int
+
+  @@unique([doctorId, departmentId, weekday])
+  @@index([doctorId, weekday])
+}
+
+model Appointment {
+  id           String            @id @default(cuid())
+  patientId    String
+  patient      Patient           @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId     String
+  doctor       User              @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  departmentId String
+  department   Department        @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  startsAt     DateTime
+  endsAt       DateTime
+  status       AppointmentStatus @default(BOOKED)
+  slotKey      String?           @unique
+  encounterId  String?           @unique
+  encounter    Encounter?        @relation(fields: [encounterId], references: [id], onDelete: SetNull)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@index([doctorId, startsAt])
+  @@index([patientId, startsAt])
+  @@index([departmentId, startsAt])
 }
 
 model Diagnosis {

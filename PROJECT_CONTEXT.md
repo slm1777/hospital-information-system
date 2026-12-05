@@ -45,6 +45,7 @@ src/app/(workspace)/       Signed-in shell: sidebar, top bar, home, and modules
 src/app/(workspace)/(modules)/admin/      Admin user administration
 src/app/(workspace)/(modules)/patients/   Master Patient Index: list, register, profile, edit
 src/app/(workspace)/(modules)/emr/        Chart screens, forms, and ICD-10 search used by the patient EMR tab
+src/app/(workspace)/(modules)/appointments/  Clinic hours, booking, today’s queue, and the patient Appointments tab
 src/app/login/             Sign-in page
 src/app/access-denied/     Shown when a role cannot open a page
 src/components/app-shell.tsx  Sidebar and top bar
@@ -67,7 +68,7 @@ The signed-in shell groups navigation into Medical and Administrative. The hospi
 | --- | --- | --- | --- |
 | Patients | Medical | `/patients` | Master Patient Index: list, register, profile |
 | EMR | Medical | `/emr` | Patient chart on the profile EMR tab; `/emr` searches for a chart |
-| Appointments | Medical | `/appointments` | Coming soon |
+| Appointments | Medical | `/appointments` | Clinic hours, booking, today’s queue, and the daily calendar |
 | Admissions and beds | Medical | `/admissions` | Coming soon |
 | Orders | Medical | `/orders` | Coming soon |
 | Laboratory (LIS) | Medical | `/laboratory` | Coming soon |
@@ -121,7 +122,7 @@ Pages and route handlers check the same map again. The proxy does not query the 
 
 Implemented in `prisma/schema.prisma`.
 
-Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`.
+Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`.
 
 ### Department
 
@@ -239,6 +240,36 @@ One row per patient: `medical`, `surgical`, `family`, and `social` text.
 
 `name` and `status` `ACTIVE` or `RESOLVED`.
 
+### DoctorSchedule
+
+One row is one weekday of clinic hours for one doctor in one clinical department.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | String | cuid |
+| doctorId | String | A user with role `DOCTOR` |
+| departmentId | String | A `CLINICAL` department |
+| weekday | Weekday | `SUNDAY` through `SATURDAY`, matching JavaScript `getDay()` |
+| startMinutes | Int | Local start, minutes from midnight |
+| endMinutes | Int | Local end. Must be after the start and long enough for one slot |
+| slotMinutes | Int | 5 to 120 |
+
+Unique on doctor, department, and weekday.
+
+### Appointment
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | String | cuid |
+| patientId | String | |
+| doctorId | String | |
+| departmentId | String | |
+| startsAt, endsAt | DateTime | Local clinic time. Display with local hours, not the UTC clock |
+| status | AppointmentStatus | `BOOKED`, `CHECKED_IN`, `IN_CONSULTATION`, `COMPLETED`, `CANCELLED`, `NO_SHOW` |
+| slotKey | String, optional, unique | `doctorId` plus the start instant while the slot is held. Cleared on cancel and no-show so the slot can be booked again |
+| encounterId | String, optional, unique | Set when a consultation starts. Points at the outpatient encounter |
+| createdAt, updatedAt | DateTime | |
+
 ### BloodGroup
 
 `A_POSITIVE`, `A_NEGATIVE`, `B_POSITIVE`, `B_NEGATIVE`, `AB_POSITIVE`, `AB_NEGATIVE`, `O_POSITIVE`, `O_NEGATIVE`, `UNKNOWN`
@@ -274,10 +305,16 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - Patients is the Master Patient Index. List search matches MRN, name, national ID, and phone, ten rows per page. Opening the list writes a `VIEW` audit row with `entityId` `list` and does not store the search text. Opening a profile writes a `VIEW` row for that patient id. Register writes `CREATE` with the MRN. Edit writes `UPDATE` with the names of changed fields, not the national ID value.
 - A new or edited patient warns when the national ID already exists, or when the same name and date of birth already exist. The user can open the existing chart or confirm and save anyway.
 - Only `RECEPTIONIST`, `NURSE`, `DOCTOR`, and `ADMIN` can register or edit. `LAB_TECH`, `RADIOLOGIST`, and `PHARMACIST` can search and open a profile. Billing, HR, and inventory cannot open Patients.
-- The patient profile tabs are Overview, EMR, Appointments, Admissions, Orders, Results, Imaging, and Billing. Overview and EMR have data. The other tabs stay empty until those modules are built.
+- The patient profile tabs are Overview, EMR, Appointments, Admissions, Orders, Results, Imaging, and Billing. Overview, EMR, and Appointments have data. The other tabs stay empty until those modules are built.
 - The EMR is the chart on the patient profile EMR tab. `/emr` searches by MRN or name and opens that tab. Every chart screen shows a summary header: name, age, sex, MRN, allergies in red, and active problems.
 - A doctor writes the clinical note, assessment, plan, and ICD-10 diagnoses. A nurse writes vital signs, including the calculated BMI. Doctor, nurse, and admin can open encounters and maintain medications, allergies, immunizations, history, and the problem list. Other roles that can open the patient profile see a short message on the EMR tab.
 - Opening a chart writes a `VIEW` audit row for `EmrChart`. Opening an encounter writes `VIEW` for `Encounter`. Creates and edits write `CREATE` or `UPDATE` with field names, status, or the ICD-10 code. The audit row does not store the note text. Removing an entry is an `UPDATE` with `change: "removed"`.
 - Laboratory results on the chart are a read-only placeholder until the LIS is built.
+- Appointments live at `/appointments`. Clinic hours are per doctor, clinical department, and weekday. The seed gives the Attending Doctor hours in Emergency Medicine on every weekday, 09:00–13:00, in 20-minute slots. Running the seed again does not overwrite hours that were edited.
+- Booking chooses a department, then a doctor who has hours there, then a future slot from those hours, then a patient. A slot stays taken while the appointment is booked, checked in, in consultation, or completed. Cancel and no-show clear `slotKey` so it can be booked again. The same doctor cannot hold two blocking appointments that overlap, and the same patient cannot either.
+- Reception, nursing, and admin check in a booked visit. The appointment’s doctor, or an admin, starts the consultation. That creates an `OUTPATIENT` encounter for the appointment’s calendar date, links it, and opens the encounter. Starting again opens the same encounter. The doctor or an admin marks it completed. Reception, nursing, the doctor, and admin can cancel a booked, checked-in, or in-consultation visit, and can mark a booked or checked-in visit as a no-show. Cancelling leaves the encounter in place.
+- A doctor edits only their own clinic hours. Admin and reception edit any doctor’s hours. A nurse can open the schedule and cannot change it.
+- Today is the reception list, with check-in. My patients today is the signed-in doctor’s queue. The calendar is one doctor and one day. The patient profile Appointments tab lists that patient’s visits for roles that can open Appointments. Other roles that can open the profile see a short message.
+- Booking writes `CREATE` on `Appointment` with the doctor id and patient id. A status change writes `UPDATE` with the status. Saving hours writes `UPDATE` on `DoctorSchedule`. Removing a clinic day writes `UPDATE` with `change: "removed"`. Opening today, the calendar, or the profile tab writes `VIEW`. Starting a consultation also writes `CREATE` on `Encounter` with the appointment id and patient id. Those rows do not store the national ID or the note text.
 - Reports is an administrative summary for finance, HR, and inventory. Clinical roles do not see it.
-- Admin at `/admin` is the user directory. Modules other than Patients, EMR, and Admin still render “Coming soon”.
+- Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, and Admin still render “Coming soon”.

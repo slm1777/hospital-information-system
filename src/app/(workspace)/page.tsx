@@ -1,9 +1,18 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { DatabaseStatus } from "@/components/database-status";
 import { hospitalName, navigationForRole, roleLabels } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 
-export default async function HomePage() {
+export default function HomePage() {
+  return (
+    <Suspense fallback={<p className="p-6 text-sm text-slate-600">Loading…</p>}>
+      <Home />
+    </Suspense>
+  );
+}
+
+async function Home() {
   const user = await requireUser();
   const sections = navigationForRole(user.role);
 
@@ -36,7 +45,10 @@ export default async function HomePage() {
                     </Link>
                   </td>
                   <td className="px-4 py-2">
-                    {item.module === "admin" || item.module === "patients" || item.module === "emr"
+                    {item.module === "admin" ||
+                    item.module === "patients" ||
+                    item.module === "emr" ||
+                    item.module === "appointments"
                       ? "Available"
                       : "Coming soon"}
                   </td>

@@ -1,4 +1,4 @@
-import { DepartmentType, PrismaClient, Role } from "@prisma/client";
+import { DepartmentType, PrismaClient, Role, Weekday } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { icd10Codes } from "./icd10-codes";
 
@@ -126,6 +126,31 @@ async function main() {
       update: { description: entry.description },
       create: entry,
     });
+  }
+
+  const attending = await prisma.user.findUnique({ where: { email: "doctor@hospital.test" } });
+  const emergency = await prisma.department.findUnique({ where: { name: "Emergency Medicine" } });
+  if (attending && emergency) {
+    for (const weekday of Object.values(Weekday)) {
+      await prisma.doctorSchedule.upsert({
+        where: {
+          doctorId_departmentId_weekday: {
+            doctorId: attending.id,
+            departmentId: emergency.id,
+            weekday,
+          },
+        },
+        update: {},
+        create: {
+          doctorId: attending.id,
+          departmentId: emergency.id,
+          weekday,
+          startMinutes: 9 * 60,
+          endMinutes: 13 * 60,
+          slotMinutes: 20,
+        },
+      });
+    }
   }
 }
 
