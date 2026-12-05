@@ -1,0 +1,224 @@
+# Hospital Information System — project context
+
+This file is the single source of truth for the course project. Read it before changing the system, and update it when a step changes the goal, stack, modules, data model, or a decision.
+
+## Project goal
+
+Build a Hospital Information System for the Biomedical Information Systems course.
+
+Medical components:
+
+- EMR — electronic medical record for a single encounter or care episode
+- EHR — longitudinal electronic health record across encounters
+- LIS — laboratory information system
+- RIS — radiology information system
+- PACS — picture archiving and communication for medical images
+- CDSS — clinical decision support
+- Pharmacy
+
+Non-medical components:
+
+- HR
+- Billing and accounting
+- Inventory and supply chain
+- Scheduling and admissions
+
+Shared foundations used by every module: departments, users, roles, and an audit log. Modules call `logAction()` in `src/lib/audit.ts` when they create, update, or view a sensitive record. Sign-in success and failure are audited the same way.
+
+## Stack
+
+- Next.js 16 (App Router) and TypeScript
+- Tailwind CSS and shadcn/ui
+- Prisma ORM 6 with SQLite
+- NextAuth 4, Credentials provider, bcrypt password hashes (`bcryptjs`)
+- Zod for validation
+
+## Folder conventions
+
+```
+prisma/schema.prisma       Data model
+prisma/migrations/         Committed SQL migrations
+prisma/seed.ts             Demo departments and one user per role
+src/proxy.ts               Request gate (Next.js 16 name for middleware)
+src/app/                   App Router pages and route handlers
+src/app/(workspace)/       Signed-in shell: sidebar, top bar, home, and modules
+src/app/(workspace)/(modules)/admin/      Admin user administration
+src/app/(workspace)/(modules)/patients/   Master Patient Index: list, register, profile, edit
+src/app/login/             Sign-in page
+src/app/access-denied/     Shown when a role cannot open a page
+src/components/app-shell.tsx  Sidebar and top bar
+src/components/            Shared UI, including shadcn/ui
+src/components/ui/         shadcn/ui primitives
+src/lib/permissions.ts     Role-to-module access map
+src/lib/                   Shared server helpers (Prisma client, auth, audit)
+storage/                   Local files (gitignored; unused)
+```
+
+Do not put feature logic in `src/lib` when it belongs to one module. Keep secrets in `.env`. Commit `.env.example` only.
+
+`NEXTAUTH_URL` must match the origin in the browser (for example `http://localhost:3000`).
+
+## Modules
+
+The signed-in shell groups navigation into Medical and Administrative. The hospital name in the top bar is Teaching Hospital, a course label.
+
+| Module | Section | Route | Status |
+| --- | --- | --- | --- |
+| Patients | Medical | `/patients` | Master Patient Index: list, register, profile |
+| EMR | Medical | `/emr` | Coming soon |
+| Appointments | Medical | `/appointments` | Coming soon |
+| Admissions and beds | Medical | `/admissions` | Coming soon |
+| Orders | Medical | `/orders` | Coming soon |
+| Laboratory (LIS) | Medical | `/laboratory` | Coming soon |
+| Radiology (RIS) | Medical | `/radiology` | Coming soon |
+| PACS | Medical | `/pacs` | Coming soon |
+| Pharmacy | Medical | `/pharmacy` | Coming soon |
+| Billing and accounting | Administrative | `/billing` | Coming soon |
+| Inventory and supply chain | Administrative | `/inventory` | Coming soon |
+| HR | Administrative | `/hr` | Coming soon |
+| Reports | Administrative | `/reports` | Coming soon |
+| Admin | Administrative | `/admin` | User administration is available |
+
+EHR is the longitudinal record and will be built with Patients. CDSS is not its own menu item yet. Older paths `/lis`, `/ris`, `/scheduling`, and `/users` redirect to `/laboratory`, `/radiology`, `/appointments`, and `/admin`.
+
+`/api/<module>` returns `{ status: "not implemented" }` when the role is allowed.
+
+## Access control
+
+`src/lib/permissions.ts` is the map. `ADMIN` can open every module. Other roles:
+
+The sidebar and home table show only rows this map allows.
+
+| Module | Roles besides ADMIN |
+| --- | --- |
+| Patients (view and search) | DOCTOR, NURSE, RECEPTIONIST, LAB_TECH, RADIOLOGIST, PHARMACIST |
+| Patients (register and edit) | RECEPTIONIST, NURSE, DOCTOR |
+| EMR | DOCTOR, NURSE |
+| Appointments | RECEPTIONIST, DOCTOR, NURSE |
+| Admissions and beds | RECEPTIONIST, DOCTOR, NURSE |
+| Orders | DOCTOR, NURSE |
+| Laboratory | DOCTOR, LAB_TECH |
+| Radiology | DOCTOR, RADIOLOGIST |
+| PACS | DOCTOR, RADIOLOGIST |
+| Pharmacy | DOCTOR, PHARMACIST |
+| Billing | ACCOUNTANT |
+| Inventory | INVENTORY_MANAGER |
+| HR | HR_OFFICER |
+| Reports | ACCOUNTANT, HR_OFFICER, INVENTORY_MANAGER |
+| Admin | ADMIN only |
+
+`src/proxy.ts` reads the NextAuth JWT and:
+
+- sends anonymous page requests to `/login`
+- returns HTTP 401 for anonymous API requests
+- sends a signed-in user to `/access-denied` when the page is outside their role
+- returns HTTP 403 `{ "error": "Access denied" }` for an API route outside their role
+
+Pages and route handlers check the same map again. The proxy does not query the database.
+
+## Data model
+
+Implemented in `prisma/schema.prisma`.
+
+Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`.
+
+### Department
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | String | cuid |
+| name | String | Unique |
+| type | DepartmentType | `CLINICAL` or `NON_CLINICAL` |
+
+### User
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | String | cuid |
+| name | String | |
+| email | String | Unique, stored lowercase |
+| passwordHash | String | bcrypt hash. Never store a plaintext password |
+| role | Role | See enum below |
+| departmentId | String | Required. One department per user |
+| active | Boolean | Default `true`. Inactive users cannot sign in |
+
+### Role
+
+`ADMIN`, `DOCTOR`, `NURSE`, `LAB_TECH`, `RADIOLOGIST`, `PHARMACIST`, `RECEPTIONIST`, `ACCOUNTANT`, `HR_OFFICER`, `INVENTORY_MANAGER`
+
+### AuditLog
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | String | cuid |
+| userId | String, optional | User who performed the action. Empty only for a failed sign-in with an unknown email |
+| action | String | `CREATE`, `UPDATE`, `VIEW`, `LOGIN`, or `LOGIN_FAILED` |
+| entity | String | Model or record type, for example `User` |
+| entityId | String | Id of the affected record. `unknown` when the account does not exist. `list` when someone opens the user directory or the patient list |
+| timestamp | DateTime | Set when the row is created |
+| details | JSON, optional | Extra context. Do not put secrets, passwords, or full clinical documents here |
+
+`logAction({ userId, action, entity, entityId, details? })` writes one `AuditLog` row. `userId` is required except for `LOGIN_FAILED`.
+
+### Patient
+
+The Master Patient Index. `nationalId` is indexed and is not unique, so a warned duplicate can still be saved. `mrn` is unique.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | String | cuid |
+| mrn | String | Unique. Assigned as `MRN-000001` and counting. The form does not ask for it |
+| nationalId | String | Required |
+| fullName | String | Required |
+| dateOfBirth | DateTime | Required. Stored as UTC midnight for the calendar date |
+| sex | Sex | `FEMALE`, `MALE`, or `UNKNOWN` |
+| phone | String | Required |
+| address | String | Optional, stored as an empty string when blank |
+| governorate | String | Optional |
+| city | String | Optional |
+| emergencyContactName | String | Optional |
+| emergencyContactPhone | String | Optional |
+| insuranceProvider | String | Optional |
+| policyNumber | String | Optional |
+| bloodGroup | BloodGroup, optional | `A_POSITIVE` through `O_NEGATIVE`, or `UNKNOWN`. Empty in the form stores null |
+| createdAt | DateTime | Set when the row is created |
+| updatedAt | DateTime | Set on each save |
+
+### BloodGroup
+
+`A_POSITIVE`, `A_NEGATIVE`, `B_POSITIVE`, `B_NEGATIVE`, `AB_POSITIVE`, `AB_NEGATIVE`, `O_POSITIVE`, `O_NEGATIVE`, `UNKNOWN`
+
+Demo accounts come from `npx prisma db seed`. One user exists per role. The shared demo password is `Password123!`.
+
+| Email | Role |
+| --- | --- |
+| admin@hospital.test | ADMIN |
+| doctor@hospital.test | DOCTOR |
+| nurse@hospital.test | NURSE |
+| lab@hospital.test | LAB_TECH |
+| radiologist@hospital.test | RADIOLOGIST |
+| pharmacist@hospital.test | PHARMACIST |
+| receptionist@hospital.test | RECEPTIONIST |
+| accountant@hospital.test | ACCOUNTANT |
+| hr@hospital.test | HR_OFFICER |
+| inventory@hospital.test | INVENTORY_MANAGER |
+
+## Decisions
+
+- SQLite is the course database. The file `prisma/dev.db` stays local and gitignored. Schema changes go through `prisma migrate dev`, and `prisma/migrations` is committed.
+- Prisma 6.19 is the ORM. Prisma 8 was still a release candidate when the project was created.
+- NextAuth 4 is the auth library. Auth.js 5 was still beta. The session is a JWT that carries the user id, role, and department id.
+- Passwords are bcrypt hashes (cost 12), created with `bcryptjs`.
+- A failed sign-in always shows the same message. The audit row records `unknown_account`, `inactive`, or `invalid_password`.
+- Every user belongs to exactly one department. A department cannot be deleted while users still reference it. A user cannot be deleted while audit rows still reference them. Admins deactivate accounts instead of deleting them, and cannot deactivate themselves.
+- Department names and user emails are unique.
+- Audit actions are `CREATE`, `UPDATE`, `VIEW`, `LOGIN`, and `LOGIN_FAILED`. Modules must use `logAction` for sensitive reads as well as writes.
+- Ids are cuids so they can be created in application code without a database round trip.
+- Next.js 16 calls the old middleware file `src/proxy.ts`. It only performs the optimistic role check.
+- The signed-in shell is a white and blue layout. The sidebar is grouped into Medical and Administrative. The top bar shows Teaching Hospital, the current user and role, a patient search box, and logout. The search box submits to `/patients?q=` for roles that can open Patients. It is disabled for the other roles.
+- Patients is the Master Patient Index. List search matches MRN, name, national ID, and phone, ten rows per page. Opening the list writes a `VIEW` audit row with `entityId` `list` and does not store the search text. Opening a profile writes a `VIEW` row for that patient id. Register writes `CREATE` with the MRN. Edit writes `UPDATE` with the names of changed fields, not the national ID value.
+- A new or edited patient warns when the national ID already exists, or when the same name and date of birth already exist. The user can open the existing chart or confirm and save anyway.
+- Only `RECEPTIONIST`, `NURSE`, `DOCTOR`, and `ADMIN` can register or edit. `LAB_TECH`, `RADIOLOGIST`, and `PHARMACIST` can search and open a profile. Billing, HR, and inventory cannot open Patients.
+- The patient profile tabs are Overview, EMR, Appointments, Admissions, Orders, Results, Imaging, and Billing. Only Overview has data. The other tabs stay empty until those modules are built.
+- Reports is an administrative summary for finance, HR, and inventory. Clinical roles do not see it.
+- Admin at `/admin` is the user directory. Modules other than Patients and Admin still render “Coming soon”.

@@ -6,3 +6,96 @@ datasource db {
   provider = "sqlite"
   url      = env("DATABASE_URL")
 }
+
+enum DepartmentType {
+  CLINICAL
+  NON_CLINICAL
+}
+
+enum Sex {
+  FEMALE
+  MALE
+  UNKNOWN
+}
+
+enum BloodGroup {
+  A_POSITIVE
+  A_NEGATIVE
+  B_POSITIVE
+  B_NEGATIVE
+  AB_POSITIVE
+  AB_NEGATIVE
+  O_POSITIVE
+  O_NEGATIVE
+  UNKNOWN
+}
+
+enum Role {
+  ADMIN
+  DOCTOR
+  NURSE
+  LAB_TECH
+  RADIOLOGIST
+  PHARMACIST
+  RECEPTIONIST
+  ACCOUNTANT
+  HR_OFFICER
+  INVENTORY_MANAGER
+}
+
+model Department {
+  id    String         @id @default(cuid())
+  name  String         @unique
+  type  DepartmentType
+  users User[]
+}
+
+model User {
+  id           String     @id @default(cuid())
+  name         String
+  email        String     @unique
+  passwordHash String
+  role         Role
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  active       Boolean    @default(true)
+  auditLogs    AuditLog[]
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  action    String
+  entity    String
+  entityId  String
+  timestamp DateTime @default(now())
+  details   Json?
+
+  @@index([userId])
+  @@index([entity, entityId])
+}
+
+model Patient {
+  id                    String      @id @default(cuid())
+  mrn                   String      @unique
+  nationalId            String
+  fullName              String
+  dateOfBirth           DateTime
+  sex                   Sex
+  phone                 String
+  address               String      @default("")
+  governorate           String      @default("")
+  city                  String      @default("")
+  emergencyContactName  String      @default("")
+  emergencyContactPhone String      @default("")
+  insuranceProvider     String      @default("")
+  policyNumber          String      @default("")
+  bloodGroup            BloodGroup?
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
+
+  @@index([nationalId])
+  @@index([fullName, dateOfBirth])
+  @@index([phone])
+}

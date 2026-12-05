@@ -1,0 +1,131 @@
+import { DepartmentType, PrismaClient, Role } from "@prisma/client";
+import bcrypt from "bcryptjs";
+
+const prisma = new PrismaClient();
+
+const departments: { name: string; type: DepartmentType }[] = [
+  { name: "Emergency Medicine", type: DepartmentType.CLINICAL },
+  { name: "Laboratory", type: DepartmentType.CLINICAL },
+  { name: "Radiology", type: DepartmentType.CLINICAL },
+  { name: "Pharmacy", type: DepartmentType.CLINICAL },
+  { name: "Nursing", type: DepartmentType.CLINICAL },
+  { name: "Administration", type: DepartmentType.NON_CLINICAL },
+  { name: "Finance", type: DepartmentType.NON_CLINICAL },
+  { name: "Human Resources", type: DepartmentType.NON_CLINICAL },
+  { name: "Supply Chain", type: DepartmentType.NON_CLINICAL },
+  { name: "Reception", type: DepartmentType.NON_CLINICAL },
+];
+
+const users: { name: string; email: string; role: Role; department: string }[] =
+  [
+    {
+      name: "Hospital Admin",
+      email: "admin@hospital.test",
+      role: Role.ADMIN,
+      department: "Administration",
+    },
+    {
+      name: "Attending Doctor",
+      email: "doctor@hospital.test",
+      role: Role.DOCTOR,
+      department: "Emergency Medicine",
+    },
+    {
+      name: "Ward Nurse",
+      email: "nurse@hospital.test",
+      role: Role.NURSE,
+      department: "Nursing",
+    },
+    {
+      name: "Laboratory Technologist",
+      email: "lab@hospital.test",
+      role: Role.LAB_TECH,
+      department: "Laboratory",
+    },
+    {
+      name: "Staff Radiologist",
+      email: "radiologist@hospital.test",
+      role: Role.RADIOLOGIST,
+      department: "Radiology",
+    },
+    {
+      name: "Staff Pharmacist",
+      email: "pharmacist@hospital.test",
+      role: Role.PHARMACIST,
+      department: "Pharmacy",
+    },
+    {
+      name: "Front Desk Receptionist",
+      email: "receptionist@hospital.test",
+      role: Role.RECEPTIONIST,
+      department: "Reception",
+    },
+    {
+      name: "Hospital Accountant",
+      email: "accountant@hospital.test",
+      role: Role.ACCOUNTANT,
+      department: "Finance",
+    },
+    {
+      name: "HR Officer",
+      email: "hr@hospital.test",
+      role: Role.HR_OFFICER,
+      department: "Human Resources",
+    },
+    {
+      name: "Inventory Manager",
+      email: "inventory@hospital.test",
+      role: Role.INVENTORY_MANAGER,
+      department: "Supply Chain",
+    },
+  ];
+
+async function main() {
+  const passwordHash = await bcrypt.hash("Password123!", 12);
+  const departmentIds = new Map<string, string>();
+
+  for (const department of departments) {
+    const saved = await prisma.department.upsert({
+      where: { name: department.name },
+      update: { type: department.type },
+      create: department,
+    });
+    departmentIds.set(saved.name, saved.id);
+  }
+
+  for (const user of users) {
+    const departmentId = departmentIds.get(user.department);
+    if (!departmentId) {
+      throw new Error(`Missing department ${user.department}`);
+    }
+
+    await prisma.user.upsert({
+      where: { email: user.email },
+      update: {
+        name: user.name,
+        passwordHash,
+        role: user.role,
+        departmentId,
+        active: true,
+      },
+      create: {
+        name: user.name,
+        email: user.email,
+        passwordHash,
+        role: user.role,
+        departmentId,
+        active: true,
+      },
+    });
+  }
+}
+
+main()
+  .then(async () => {
+    await prisma.$disconnect();
+  })
+  .catch(async (error) => {
+    console.error(error);
+    await prisma.$disconnect();
+    process.exit(1);
+  });
