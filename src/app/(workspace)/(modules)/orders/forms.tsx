@@ -2,7 +2,8 @@
 
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
-import { placeOrderAction } from "./actions";
+import { OrderAlertDialog } from "../cdss/popup";
+import { placeOrderAction, type OrderFormState } from "./actions";
 import { medicationRoutes, orderPriorityLabels } from "./labels";
 import { orderPriorities } from "./schema";
 
@@ -27,7 +28,7 @@ export function LabOrderForm({
       <Select label="Lab test" name="labTestId" options={tests} />
       <Priority />
       <Notes />
-      {state.error ? <p className="text-sm text-destructive">{state.error}</p> : null}
+      <OrderFeedback state={state} pending={pending} />
       <div>
         <Button type="submit" disabled={pending || tests.length === 0}>
           {pending ? "Ordering…" : "Order lab test"}
@@ -55,7 +56,7 @@ export function RadiologyOrderForm({
       <Select label="Radiology exam" name="radiologyExamId" options={exams} />
       <Priority />
       <Notes />
-      {state.error ? <p className="text-sm text-destructive">{state.error}</p> : null}
+      <OrderFeedback state={state} pending={pending} />
       <div>
         <Button type="submit" disabled={pending || exams.length === 0}>
           {pending ? "Ordering…" : "Order radiology exam"}
@@ -97,13 +98,24 @@ export function MedicationOrderForm({
       <div className="sm:col-span-2">
         <Notes />
       </div>
-      {state.error ? <p className="text-sm text-destructive sm:col-span-2">{state.error}</p> : null}
+      <div className="sm:col-span-2">
+        <OrderFeedback state={state} pending={pending} />
+      </div>
       <div>
         <Button type="submit" disabled={pending}>
           {pending ? "Ordering…" : "Order medication"}
         </Button>
       </div>
     </form>
+  );
+}
+
+function OrderFeedback({ state, pending }: { state: OrderFormState; pending: boolean }) {
+  return (
+    <>
+      {state.error ? <p className="text-sm text-destructive">{state.error}</p> : null}
+      {state.alerts && state.alerts.length > 0 ? <OrderAlertDialog alerts={state.alerts} pending={pending} /> : null}
+    </>
   );
 }
 

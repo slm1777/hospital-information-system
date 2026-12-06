@@ -1,5 +1,7 @@
 import { BedType, DepartmentType, ImagingModality, PrismaClient, Role, Weekday } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { drugInteractions } from "../src/lib/cdss/interactions";
+import { cdssRules } from "../src/lib/cdss/rules";
 import { icd10Codes } from "./icd10-codes";
 import { labCatalog } from "./lab-catalog";
 import { radiologyCatalog } from "./radiology-catalog";
@@ -125,6 +127,26 @@ async function main() {
         departmentId,
         active: true,
       },
+    });
+  }
+
+  for (const rule of cdssRules) {
+    await prisma.cdssRuleSetting.upsert({
+      where: { ruleId: rule.id },
+      update: {},
+      create: { ruleId: rule.id, enabled: true },
+    });
+  }
+
+  for (const entry of drugInteractions) {
+    await prisma.drugInteraction.upsert({
+      where: { drugA_drugB: { drugA: entry.drugA, drugB: entry.drugB } },
+      update: {
+        severity: entry.severity,
+        effect: entry.effect,
+        suggestedAction: entry.suggestedAction,
+      },
+      create: entry,
     });
   }
 

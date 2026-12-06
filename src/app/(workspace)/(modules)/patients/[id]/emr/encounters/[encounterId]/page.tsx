@@ -9,6 +9,7 @@ import { removeDiagnosis, updateEncounterVisit } from "@/app/(workspace)/(module
 import { AddDiagnosisForm, EncounterNoteForm, EncounterVisitForm, VitalsForm } from "@/app/(workspace)/(modules)/emr/forms";
 import { formatBmi } from "@/app/(workspace)/(modules)/emr/format";
 import { EmrHeader } from "@/app/(workspace)/(modules)/emr/header";
+import { DecisionSupport } from "@/app/(workspace)/(modules)/cdss/support";
 import { EncounterOrders } from "@/app/(workspace)/(modules)/orders/encounter-orders";
 import { formatDateOnly } from "../../../../schema";
 
@@ -17,7 +18,7 @@ export default function EncounterPage({
   searchParams,
 }: {
   params: Promise<{ id: string; encounterId: string }>;
-  searchParams: Promise<{ q?: string; error?: string }>;
+  searchParams: Promise<{ q?: string; error?: string; cdss?: string }>;
 }) {
   return (
     <Suspense fallback={<p className="p-6 text-sm text-slate-600">Loading…</p>}>
@@ -31,7 +32,7 @@ async function EncounterRecord({
   searchParams,
 }: {
   params: Promise<{ id: string; encounterId: string }>;
-  searchParams: Promise<{ q?: string; error?: string }>;
+  searchParams: Promise<{ q?: string; error?: string; cdss?: string }>;
 }) {
   const user = await requireModule("emr");
   const { id, encounterId } = await params;
@@ -94,6 +95,13 @@ async function EncounterRecord({
         patient={encounter.patient}
         allergies={encounter.patient.allergies}
         problems={encounter.patient.problems}
+      />
+      <DecisionSupport
+        patientId={encounter.patientId}
+        viewerId={user.id}
+        encounterId={encounter.id}
+        focusCodes={encounter.diagnoses.map((diagnosis) => diagnosis.code)}
+        announceEws={queryParams.cdss === "ews"}
       />
       <div>
         <h1 className="text-2xl font-semibold text-blue-950">Encounter</h1>

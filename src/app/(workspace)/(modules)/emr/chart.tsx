@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { logAction } from "@/lib/audit";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { DecisionSupport } from "../cdss/support";
 import { ReleasedLabResults } from "../laboratory/results";
 import { DeliveredImagingReports } from "../radiology/imaging";
 import { formatDateOnly } from "../patients/schema";
@@ -74,6 +75,7 @@ export async function EmrChart({
   return (
     <div className="flex flex-col gap-6">
       <EmrHeader patient={patient} allergies={patient.allergies} problems={activeProblems} />
+      <DecisionSupport patientId={patient.id} viewerId={viewerId} />
 
       <Section id="encounters" title="Encounters">
         {canEdit ? (

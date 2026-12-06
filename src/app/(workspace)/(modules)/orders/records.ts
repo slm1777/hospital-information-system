@@ -1,4 +1,6 @@
 import { logAction } from "@/lib/audit";
+import { blocksOrder, orderTriggers } from "@/lib/cdss/engine";
+import { evaluatePatient } from "@/lib/cdss/facts";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { canPlaceOrder } from "./access";
@@ -30,6 +32,7 @@ export async function placeOrder(
     dose: string;
     route: string;
     frequency: string;
+    overrides?: { key: string; reason: string }[];
   },
 ) {
   if (!canPlaceOrder(actor.role)) {
@@ -38,6 +41,7 @@ export async function placeOrder(
   if (!isType(input.type)) {
     return { error: "Choose lab, radiology, or medication." };
   }
+  const orderType = input.type;
   if (!isPriority(input.priority)) {
     return { error: "Choose a priority." };
   }
@@ -95,23 +99,62 @@ export async function placeOrder(
     itemCode = "MEDICATION";
   }
 
-  const orderedById = actor.role === "DOCTOR" ? actor.id : encounter.doctorId;
-  const order = await prisma.order.create({
-    data: {
-      patientId: encounter.patientId,
-      encounterId: encounter.id,
-      orderedById,
-      type: input.type,
-      priority: notes.data.priority,
-      clinicalNotes: notes.data.clinicalNotes,
-      labTestId,
-      radiologyExamId,
-      medicationName,
-      dose,
-      route,
-      frequency,
-    },
+  const alerts = await evaluatePatient(encounter.patientId, orderTriggers(input.type), {
+    medication: input.type === "MEDICATION" ? { name: medicationName, dose } : undefined,
   });
+  const blocking = alerts.filter(blocksOrder);
+  if (blocking.length > 0) {
+    const reasons = new Map((input.overrides ?? []).map((item) => [item.key, item.reason.trim()]));
+    const attempted = (input.overrides ?? []).length > 0;
+    const invalid = blocking.find((alert) => {
+      const reason = reasons.get(alert.key) ?? "";
+      return reason.length < 3 || reason.length > 500;
+    });
+    if (invalid) {
+      return {
+        alerts: blocking,
+        ...(attempted ? { error: "Enter a reason for each alert. Keep each reason under 500 characters." } : {}),
+      };
+    }
+  }
+
+  const orderedById = actor.role === "DOCTOR" ? actor.id : encounter.doctorId;
+  const reasons = new Map((input.overrides ?? []).map((item) => [item.key, item.reason.trim()]));
+  const saved = await prisma.$transaction(async (tx) => {
+    const created = await tx.order.create({
+      data: {
+        patientId: encounter.patientId,
+        encounterId: encounter.id,
+        orderedById,
+        type: orderType,
+        priority: notes.data.priority,
+        clinicalNotes: notes.data.clinicalNotes,
+        labTestId,
+        radiologyExamId,
+        medicationName,
+        dose,
+        route,
+        frequency,
+      },
+    });
+    const overrides = [];
+    for (const alert of blocking) {
+      overrides.push(
+        await tx.cdssOverride.create({
+          data: {
+            ruleId: alert.ruleId,
+            patientId: created.patientId,
+            userId: actor.id,
+            orderId: created.id,
+            severity: alert.severity,
+            reason: reasons.get(alert.key) ?? "",
+          },
+        }),
+      );
+    }
+    return { order: created, overrides };
+  });
+  const order = saved.order;
   const charge = prepareOrderCharge({
     orderId: order.id,
     patientId: order.patientId,
@@ -137,6 +180,20 @@ export async function placeOrder(
       ...(input.type === "MEDICATION" ? { medication: true } : {}),
     },
   });
+  for (const override of saved.overrides) {
+    await logAction({
+      userId: actor.id,
+      action: "CREATE",
+      entity: "CdssOverride",
+      entityId: override.id,
+      details: {
+        ruleId: override.ruleId,
+        patientId: override.patientId,
+        orderId: override.orderId,
+        severity: override.severity,
+      },
+    });
+  }
   return { ok: true as const, orderId: order.id };
 }
 

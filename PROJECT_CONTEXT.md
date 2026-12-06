@@ -51,6 +51,8 @@ src/app/(workspace)/(modules)/orders/  Order entry from an encounter, catalogs, 
 src/app/(workspace)/(modules)/laboratory/  Lab worklist, specimens, results, verification, and released results
 src/app/(workspace)/(modules)/radiology/  Status board, modality schedule, structured report, and signed PDF
 src/app/(workspace)/(modules)/pacs/  Local image archive, DICOM check, and the Cornerstone viewer
+src/app/(workspace)/(modules)/cdss/  Rule list, order-time alerts, and chart reminders
+src/lib/cdss/          Rule engine: conditions, early warning score, dose limits, and drug tables
 src/app/login/             Sign-in page
 src/app/access-denied/     Shown when a role cannot open a page
 src/components/app-shell.tsx  Sidebar and top bar
@@ -79,6 +81,7 @@ The signed-in shell groups navigation into Medical and Administrative. The hospi
 | Laboratory (LIS) | Medical | `/laboratory` | Worklist, specimen labels, result entry, and verification |
 | Radiology (RIS) | Medical | `/radiology` | Status board, scheduling, structured report, and signed PDF |
 | PACS | Medical | `/pacs` | Local archive, DICOM check, and image viewer |
+| CDSS | Medical | `/cdss` | Rule list, alerts, reminders, and guideline cards |
 | Pharmacy | Medical | `/pharmacy` | Coming soon |
 | Billing and accounting | Administrative | `/billing` | Coming soon |
 | Inventory and supply chain | Administrative | `/inventory` | Coming soon |
@@ -86,7 +89,7 @@ The signed-in shell groups navigation into Medical and Administrative. The hospi
 | Reports | Administrative | `/reports` | Coming soon |
 | Admin | Administrative | `/admin` | User administration is available |
 
-EHR is the longitudinal record and will be built with Patients. CDSS is not its own menu item yet. Older paths `/lis`, `/ris`, `/scheduling`, and `/users` redirect to `/laboratory`, `/radiology`, `/appointments`, and `/admin`.
+EHR is the longitudinal record and will be built with Patients. Older paths `/lis`, `/ris`, `/scheduling`, and `/users` redirect to `/laboratory`, `/radiology`, `/appointments`, and `/admin`.
 
 `/api/<module>` returns `{ status: "not implemented" }` when the role is allowed.
 
@@ -107,6 +110,7 @@ The sidebar and home table show only rows this map allows.
 | Laboratory | DOCTOR, LAB_TECH, PATHOLOGIST |
 | Radiology | DOCTOR, RADIOLOGIST |
 | PACS | DOCTOR, RADIOLOGIST |
+| CDSS | DOCTOR, NURSE |
 | Pharmacy | DOCTOR, PHARMACIST |
 | Billing | ACCOUNTANT |
 | Inventory | INVENTORY_MANAGER |
@@ -127,7 +131,7 @@ Pages and route handlers check the same map again. The proxy does not query the 
 
 Implemented in `prisma/schema.prisma`.
 
-Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`, `20261205233739_radiology`, `20261205234716_pacs`.
+Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`, `20261205233739_radiology`, `20261205234716_pacs`, `20261206000654_cdss`.
 
 ### Department
 
@@ -363,6 +367,18 @@ One archive study per radiology exam. `studyInstanceUid` comes from the DICOM fi
 
 A series has a `seriesInstanceUid` and a `seriesNumber`. Each image has a `sopInstanceUid`, an `instanceNumber`, a `storagePath`, and a media type of `DICOM`, `JPEG`, or `PNG`. DICOM images also store window center and window width when the file has them.
 
+### DrugInteraction
+
+One row is one drug pair. `drugA` and `drugB` are the medicine names. `severity` is `warning` or `critical`. `effect` and `suggestedAction` are the text the alert shows. The seed loads 15 common pairs and refreshes that text. The pair is unique.
+
+### CdssRuleSetting
+
+One row per rule id from `src/lib/cdss`. `enabled` is the admin switch. A missing row is treated as on. Running the seed again does not turn a rule back on.
+
+### CdssOverride
+
+The reason a doctor gave to place an order after a warning or critical alert. `ruleId`, `patientId`, `userId`, optional `orderId`, `severity`, and `reason`. The reason stays on this row and is not copied into the audit log.
+
 ### BloodGroup
 
 `A_POSITIVE`, `A_NEGATIVE`, `B_POSITIVE`, `B_NEGATIVE`, `AB_POSITIVE`, `AB_NEGATIVE`, `O_POSITIVE`, `O_NEGATIVE`, `UNKNOWN`
@@ -424,5 +440,9 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - Scheduling writes `CREATE` on `RadiologyStudy` with the order id, room id, and status. Each later step writes `UPDATE` with the status. Saving a report writes `CREATE` or `UPDATE` on `RadiologyReport` with the order id and `DRAFT` or `FINAL`. The report text stays out of the audit row. A signed report writes `CREATE` on `Notification` with the order id and the doctor's user id. Email report writes `CREATE` on `RadiologyEmail` with the order id and the doctor's user id. Opening the board, a study, the alert list, the chart imaging section, or the PDF writes `VIEW`.
 - A real PACS receives images over the DICOM network protocol and usually stores them in a server such as Orthanc. This course copy does not open a DICOM port. A radiologist uploads DICOM, JPG, or PNG files for an exam that has been scanned. The bytes are written under `storage/pacs`, which is gitignored. `dicom-parser` reads the DICOM header. The patient ID must match the patient's MRN, the modality must match the exam, and the image must be uncompressed grayscale. JPG and PNG files take the patient, modality, body part, and study date from the exam. The archive lists the study UID, patient, modality, body part, study date, series count, and image count.
 - DICOM images open in Cornerstone, with zoom, pan, window/level, and scrolling through the series. JPG and PNG files use a plain canvas with the same controls. Opening an image writes `VIEW` on `PacsImage` with the study id and patient id. Opening the archive or an exam writes `VIEW` on `PacsStudy`. Storing images writes `CREATE` or `UPDATE` on `PacsStudy` with the study UID and the counts. The audit row does not include the file bytes or the national ID. Only a radiologist stores images. Doctors can view them. Admin can open the archive and does not upload.
+- Clinical decision support is a rule list in `src/lib/cdss`. Each rule has an id, name, trigger, condition, severity (`info`, `warning`, or `critical`), message, and suggested action. Triggers are a medication order, a lab result, vital signs, opening a chart, and entering a diagnosis. Admin turns a rule on or off at `/cdss`. A doctor or nurse can open that page and cannot change the switch.
+- Ordering a drug checks three rules. Drug allergy matches the allergen, the same drug class, and the related penicillin and cephalosporin classes. Drug interaction uses the seeded table of 15 pairs and can raise that hit to critical. Dose range checks paracetamol, ibuprofen, amoxicillin, and morphine. A child uses a mg/kg limit and needs a recorded weight. A released critical lab result, and an early warning score above the threshold, also appear before the order is saved.
+- The adult early warning score alerts at 5 and is critical at 7. The pediatric score alerts at 3 and is critical at 5. At least two vital signs are required. Saving vital signs above the threshold opens a notice and keeps the card on the encounter. Opening the chart shows overdue vaccines by age, follow-up labs that were not ordered, critical results, and the early warning card. Asthma (`J45`), pneumonia (`J18`), and diabetes (`E10`, `E11`) show a short guideline card on the encounter.
+- A warning or critical alert at the moment of ordering opens a popup. The order is saved only after a reason for each alert. The reason is stored on `CdssOverride`. The audit row is `CREATE` on `CdssOverride` with the rule id, patient id, order id, and severity. It does not include the reason text or the national ID. Turning a rule off writes `UPDATE` on `CdssRule` with `enabled`. Opening the rule list writes `VIEW` on `CdssRule`. A chart or encounter that has alerts writes `VIEW` on `CdssAlert` with the rule ids. Releasing a critical result, and saving vital signs above the threshold, write `CREATE` on `CdssAlert`.
 - Reports is an administrative summary for finance, HR, and inventory. Clinical roles do not see it.
-- Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, Admissions, Orders, Laboratory, Radiology, PACS, and Admin still render “Coming soon”.
+- Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, Admissions, Orders, Laboratory, Radiology, PACS, CDSS, and Admin still render “Coming soon”.

@@ -77,6 +77,7 @@ model User {
   authoredReports     RadiologyReport[] @relation("ReportAuthored")
   signedReports       RadiologyReport[] @relation("ReportSigned")
   pacsUploads         PacsStudy[]       @relation("PacsUploaded")
+  cdssOverrides       CdssOverride[]
 }
 
 model AuditLog {
@@ -120,6 +121,7 @@ model Patient {
   appointments          Appointment[]
   admissions            Admission[]
   orders                Order[]
+  cdssOverrides         CdssOverride[]
 
   @@index([nationalId])
   @@index([fullName, dateOfBirth])
@@ -696,4 +698,37 @@ model Problem {
   updatedAt DateTime      @updatedAt
 
   @@index([patientId, status])
+}
+
+model DrugInteraction {
+  id              String @id @default(cuid())
+  drugA           String
+  drugB           String
+  severity        String
+  effect          String
+  suggestedAction String
+
+  @@unique([drugA, drugB])
+}
+
+model CdssRuleSetting {
+  ruleId    String   @id
+  enabled   Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+}
+
+model CdssOverride {
+  id        String   @id @default(cuid())
+  ruleId    String
+  patientId String
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  orderId   String?
+  severity  String
+  reason    String
+  createdAt DateTime @default(now())
+
+  @@index([patientId, createdAt])
+  @@index([ruleId])
 }

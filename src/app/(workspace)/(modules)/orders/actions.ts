@@ -1,9 +1,12 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import type { CdssAlertView } from "@/lib/cdss/types";
 import { requireModule } from "@/lib/session";
 import { canPlaceOrder } from "./access";
 import { cancelOrder, placeOrder } from "./records";
+
+export type OrderFormState = { error?: string; alerts?: CdssAlertView[] };
 
 function safeReturn(value: string) {
   if (value.startsWith("/orders") || value.startsWith("/patients/")) {
@@ -12,10 +15,16 @@ function safeReturn(value: string) {
   return "/orders";
 }
 
+function readOverrides(formData: FormData) {
+  const keys = formData.getAll("overrideKey").map(String);
+  const reasons = formData.getAll("overrideReason").map(String);
+  return keys.map((key, index) => ({ key, reason: reasons[index] ?? "" }));
+}
+
 export async function placeOrderAction(
-  _previous: { error?: string },
+  _previous: OrderFormState,
   formData: FormData,
-): Promise<{ error?: string }> {
+): Promise<OrderFormState> {
   const user = await requireModule("orders");
   if (!canPlaceOrder(user.role)) {
     redirect("/access-denied");
@@ -34,9 +43,13 @@ export async function placeOrderAction(
     dose: String(formData.get("dose") ?? ""),
     route: String(formData.get("route") ?? ""),
     frequency: String(formData.get("frequency") ?? ""),
+    overrides: readOverrides(formData),
   });
+  if ("alerts" in result) {
+    return { alerts: result.alerts, error: result.error };
+  }
   if ("error" in result) {
-    return result;
+    return { error: result.error };
   }
   redirect(`/patients/${patientId}/emr/encounters/${encounterId}`);
 }

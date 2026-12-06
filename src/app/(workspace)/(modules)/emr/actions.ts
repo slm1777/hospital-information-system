@@ -3,6 +3,7 @@
 import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { logAction } from "@/lib/audit";
+import { evaluatePatient } from "@/lib/cdss/facts";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
 import { canMaintainChart, canWriteClinicalNote, canWriteVitals } from "./access";
@@ -303,6 +304,18 @@ export async function updateVitals(
       ],
     },
   });
+  const support = await evaluatePatient(patientId, ["vitals"], { vitalsEncounterId: encounter.id });
+  const ews = support.find((alert) => alert.ruleId === "early-warning");
+  if (ews) {
+    await logAction({
+      userId: actor.id,
+      action: "CREATE",
+      entity: "CdssAlert",
+      entityId: encounter.id,
+      details: { ruleId: "early-warning", patientId, severity: ews.severity },
+    });
+    redirect(`${encounterPath(patientId, encounter.id)}?cdss=ews`);
+  }
   redirect(encounterPath(patientId, encounter.id));
 }
 

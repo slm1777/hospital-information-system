@@ -1,4 +1,5 @@
 import { logAction } from "@/lib/audit";
+import { ruleEnabled } from "@/lib/cdss/facts";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { canCollectSpecimen, canEnterResult, canVerifyResult } from "./access";
@@ -221,6 +222,15 @@ export async function verifyResult(actor: Actor, orderId: string) {
       entityId: order.id,
       details: { orderId: order.id, userId: order.orderedById },
     });
+    if (await ruleEnabled("critical-lab")) {
+      await logAction({
+        userId: actor.id,
+        action: "CREATE",
+        entity: "CdssAlert",
+        entityId: order.labResult.id,
+        details: { ruleId: "critical-lab", patientId: order.patient.id, orderId: order.id, flag },
+      });
+    }
   }
   return { ok: true as const, turnaroundMinutes };
 }
