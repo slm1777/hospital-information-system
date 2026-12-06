@@ -40,12 +40,14 @@ Shared foundations used by every module: departments, users, roles, and an audit
 ```
 prisma/schema.prisma       Data model
 prisma/migrations/         Committed SQL migrations
-prisma/seed.ts             Demo departments and one user per role
+prisma/seed.ts             Demo departments, one user per role, and the fictional clinic
+prisma/demo-clinic.ts      Fictional patients, visits, orders, bills, and payroll
 src/proxy.ts               Request gate (Next.js 16 name for middleware)
 src/app/                   App Router pages and route handlers
 src/app/(workspace)/       Signed-in shell: sidebar, top bar, home, and modules
 src/app/(workspace)/(modules)/admin/      Admin user administration and the audit log
 scripts/backup.mjs         Copies prisma/dev.db and storage/pacs into backups/
+scripts/reset-demo.mjs     Wipes the database and PACS files, then seeds again
 src/app/(workspace)/(modules)/patients/   Master Patient Index: list, register, profile, edit
 src/app/(workspace)/(modules)/emr/        Chart screens, FHIR mapping, import, timeline, and the patient EMR tab
 src/app/api/fhir/                         Read-only FHIR R4 API
@@ -572,6 +574,27 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 | accountant@hospital.test | ACCOUNTANT |
 | hr@hospital.test | HR_OFFICER |
 | inventory@hospital.test | INVENTORY_MANAGER |
+
+`npm run db:seed` adds the fictional clinic when `MRN-000001` is not already there. Running the seed again leaves those rows in place. It still does not reset inventory quantities or HR salary, license, or training. `npm run db:reset-demo` deletes `storage/pacs`, drops the SQLite database, reapplies the migrations, and seeds again. Stop the app first when the database file is in use.
+
+The clinic has 60 patients, `MRN-000001` through `MRN-000060`, with fictional Egyptian names and governorates, a mix of children, adults, and older adults, and encounters, diagnoses, allergies, and immunizations. Appointments run from 90 days ago through 14 days ahead. Twenty admissions are included: four are still admitted and sixteen are discharged. Laboratory orders include released results (normal, high, low, and one critical), a result waiting for the pathologist, and orders still on the worklist. Radiology orders include signed reports, one draft report, and studies that are scheduled, scanned, or still ordered. Three signed chest studies have a PNG in the local archive. Invoices use cash and card payments, one refund, and claims in Draft, Submitted, Approved, Rejected, and Paid. One visit invoice still has a patient balance. The inventory seed already includes stock below the reorder level, expired batches, and a device whose maintenance date has passed. Nineteen extra employees bring the staff list to 30, with attendance, leave, shifts, and payslips for the two previous calendar months.
+
+The attending doctor is the clinician on these charts, so that account can open them. These records are the ones to use when showing an alert:
+
+| Record | Where to look | Alert |
+| --- | --- | --- |
+| MRN-000001 | Pharmacy worklist, then verify the amoxicillin order | Drug allergy to penicillin |
+| MRN-000002 | Pharmacy worklist, then verify the aspirin order | Interaction with warfarin already on the chart |
+| MRN-000003 | Pharmacy worklist, then verify the paracetamol order | Child dose above the mg/kg limit; the encounter weight is 20 kg |
+| MRN-000004 | Patient chart | Critical white cell count, with no later repeat order |
+| MRN-000005 | Patient chart | Adult early warning score above the critical threshold |
+| MRN-000006 | Patient chart | Childhood vaccines overdue; no immunizations are recorded |
+| MRN-000007 | The encounter, and the chart | Diabetes guideline on the encounter; HbA1c and creatinine follow-up on the chart. Hypertension is also on that encounter |
+| MRN-000008 | The encounter | Asthma guideline |
+| MRN-000015 | The encounter, and the chart | Pneumonia guideline on the encounter; white cell count follow-up on the chart |
+| MRN-000022 | Patient chart | Influenza vaccine overdue at age 72 |
+
+Five infectious gastroenteritis cases (`A09`) are in Cairo, Nasr City, during the current week, and one more case is in that same area about 20 days earlier. That is enough for the outbreak alert. Tuberculosis, whooping cough, hepatitis B, chronic hepatitis, HIV disease, malaria, and pneumonia are spread across other governorates inside the default 35-day map. The pneumonia cases in Gharbia include earlier cases from the previous four weeks, so that disease stays under the outbreak threshold. Today’s clinic list has booked, checked-in, and in-consultation visits. One admitted patient has a medication administration record with a dose that is already due.
 
 ## Decisions
 

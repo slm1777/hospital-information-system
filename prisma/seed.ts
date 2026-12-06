@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { formularyCatalog } from "./formulary";
 import { seedBilling } from "./billing-seed";
 import { seedHr } from "./hr-seed";
+import { seedDemoClinic } from "./demo-clinic";
 import { seedInventory } from "./inventory-seed";
 import { drugInteractions } from "../src/lib/cdss/interactions";
 import { cdssRules } from "../src/lib/cdss/rules";
@@ -350,6 +351,7 @@ async function main() {
   await seedInventory(prisma);
   await seedBilling(prisma);
   await seedHr(prisma);
+  await seedDemoClinic(prisma);
 }
 
 main()
