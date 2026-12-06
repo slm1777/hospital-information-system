@@ -45,6 +45,7 @@ export const modules = [
   "inventory",
   "hr",
   "reports",
+  "public-health",
   "admin",
 ] as const;
 
@@ -65,6 +66,7 @@ export const moduleLabels: Record<AppModule, string> = {
   inventory: "Inventory",
   hr: "HR",
   reports: "Reports",
+  "public-health": "Public health",
   admin: "Admin",
 };
 
@@ -91,6 +93,7 @@ export const modulePermissions: Record<AppModule, readonly AppRole[]> = {
   inventory: ["ADMIN", "INVENTORY_MANAGER"],
   hr: ["ADMIN", "HR_OFFICER"],
   reports: [...roles],
+  "public-health": ["ADMIN", "DOCTOR", "NURSE"],
   admin: ["ADMIN"],
 };
 
@@ -114,6 +117,7 @@ export const navigation: { label: string; items: NavItem[] }[] = [
       { module: "pacs", label: "PACS", href: "/pacs" },
       { module: "cdss", label: "CDSS", href: "/cdss" },
       { module: "pharmacy", label: "Pharmacy", href: "/pharmacy" },
+      { module: "public-health", label: "Public health", href: "/public-health" },
     ],
   },
   {

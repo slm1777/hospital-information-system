@@ -36,6 +36,7 @@ export function PatientForm({
       address: "",
       governorate: "",
       city: "",
+      district: "",
       emergencyContactName: "",
       emergencyContactPhone: "",
       insuranceProvider: "",
@@ -75,6 +76,7 @@ export function PatientForm({
       <Field label="Address" name="address" value={state.values.address} className="sm:col-span-2" />
       <Field label="Governorate" name="governorate" value={state.values.governorate} />
       <Field label="City" name="city" value={state.values.city} />
+      <Field label="District" name="district" value={state.values.district} />
       <Field label="Emergency contact" name="emergencyContactName" value={state.values.emergencyContactName} />
       <Field label="Emergency phone" name="emergencyContactPhone" value={state.values.emergencyContactPhone} />
       <Field label="Insurance provider" name="insuranceProvider" value={state.values.insuranceProvider} />

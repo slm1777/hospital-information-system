@@ -123,6 +123,7 @@ model Patient {
   address               String      @default("")
   governorate           String      @default("")
   city                  String      @default("")
+  district              String      @default("")
   emergencyContactName  String      @default("")
   emergencyContactPhone String      @default("")
   insuranceProvider     String      @default("")
@@ -656,8 +657,44 @@ model Diagnosis {
   code        String
   icd10       Icd10Code @relation(fields: [code], references: [code], onDelete: Restrict)
   createdAt   DateTime  @default(now())
+  caseReport  CaseReport?
 
   @@unique([encounterId, code])
+}
+
+model Area {
+  id          String @id @default(cuid())
+  governorate String
+  city        String @default("")
+  district    String @default("")
+  latitude    Float
+  longitude   Float
+
+  @@unique([governorate, city, district])
+}
+
+model NotifiableDisease {
+  id     String @id @default(cuid())
+  name   String
+  prefix String @unique
+}
+
+model CaseReport {
+  id           String    @id @default(cuid())
+  diagnosisId  String    @unique
+  diagnosis    Diagnosis @relation(fields: [diagnosisId], references: [id], onDelete: Cascade)
+  disease      String
+  code         String
+  sex          String
+  ageGroup     String
+  governorate  String    @default("")
+  city         String    @default("")
+  district     String    @default("")
+  occurredOn   DateTime
+  createdAt    DateTime  @default(now())
+
+  @@index([disease, occurredOn])
+  @@index([occurredOn])
 }
 
 model Medication {

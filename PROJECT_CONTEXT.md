@@ -33,6 +33,7 @@ Shared foundations used by every module: departments, users, roles, and an audit
 - NextAuth 4, Credentials provider, bcrypt password hashes (`bcryptjs`)
 - Zod for validation
 - Recharts for the reports dashboard
+- Leaflet and OpenStreetMap for the public-health map
 
 ## Folder conventions
 
@@ -59,6 +60,7 @@ src/app/(workspace)/(modules)/inventory/  Item master, stores, batches, purchase
 src/app/(workspace)/(modules)/billing/  Price list, invoices, payments, claims, accounting reports, and the patient Billing tab
 src/app/(workspace)/(modules)/hr/  Staff records, roster, attendance, leave, payroll, recruitment, and training
 src/app/(workspace)/(modules)/reports/  Role dashboards, Recharts charts, and CSV or Excel export
+src/app/(workspace)/(modules)/public-health/  Area map, notifiable case reports, and outbreak alerts
 src/app/(workspace)/me/  Each employee’s own payslips and leave
 src/lib/cdss/          Rule engine: conditions, early warning score, dose limits, and drug tables
 src/lib/workflows/     Status machines for the outpatient visit, inpatient stay, lab order, and radiology order
@@ -97,6 +99,7 @@ The signed-in shell groups navigation into Medical and Administrative. The hospi
 | Inventory and supply chain | Administrative | `/inventory` | Items, stores, batches, purchase orders, alerts, and equipment |
 | HR | Administrative | `/hr` | Staff records, roster, attendance, leave, payroll, recruitment, and training |
 | Reports | Administrative | `/reports` | Role dashboards, charts, and CSV or Excel export |
+| Public health | Medical | `/public-health` | Area map, notifiable cases, and outbreak alerts |
 | Admin | Administrative | `/admin` | User administration is available |
 
 The EHR is not a separate module. It is this hospital's chart plus records exchanged with other facilities. See EMR vs EHR. Older paths `/lis`, `/ris`, `/scheduling`, and `/users` redirect to `/laboratory`, `/radiology`, `/appointments`, and `/admin`.
@@ -140,6 +143,7 @@ The sidebar and home table show only rows this map allows.
 | Inventory | INVENTORY_MANAGER |
 | HR | HR_OFFICER |
 | Reports | Every signed-in role. Each role sees the sections that match the work. Admin sees all. |
+| Public health | DOCTOR, NURSE |
 | Admin | ADMIN only |
 
 `src/proxy.ts` reads the NextAuth JWT and:
@@ -156,7 +160,7 @@ Pages and route handlers check the same map again. The proxy does not query the 
 
 Implemented in `prisma/schema.prisma`.
 
-Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`, `20261205233739_radiology`, `20261205234716_pacs`, `20261206000654_cdss`, `20261206002708_pharmacy`, `20261206205500_inventory`, `20261206213000_billing`, `20261206220000_hr`, `20261206223000_ehr`, `20261206230000_workflows`.
+Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`, `20261205233739_radiology`, `20261205234716_pacs`, `20261206000654_cdss`, `20261206002708_pharmacy`, `20261206205500_inventory`, `20261206213000_billing`, `20261206220000_hr`, `20261206223000_ehr`, `20261206230000_workflows`, `20261206234000_public_health`.
 
 ### Department
 
@@ -215,6 +219,7 @@ The Master Patient Index. `nationalId` is indexed and is not unique, so a warned
 | address | String | Optional, stored as an empty string when blank |
 | governorate | String | Optional |
 | city | String | Optional |
+| district | String | Optional. A district name, not a street address |
 | emergencyContactName | String | Optional |
 | emergencyContactPhone | String | Optional |
 | insuranceProvider | String | Optional |
@@ -596,4 +601,9 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - The same four workflows are drawn in `docs/workflows.md` as BPMN-style Mermaid diagrams: start and end events, tasks, and exclusive gateways.
 - Reports live at `/reports`. Every signed-in role can open it. Admin sees every section. A doctor or nurse sees the hospital overview, clinical measures, and operations. A laboratory technician or pathologist sees lab turnaround and critical results. A radiologist sees imaging turnaround. Reception sees the overview and operations. An accountant sees finance. An inventory manager sees stock. A pharmacist sees medicine stock. An HR officer sees staff, leave, and licenses. The date range defaults to the current month and can be narrowed to today. Each table has a CSV link and an Excel link. Opening the dashboard writes `VIEW` on `Report` with the dates and the section names. Export writes `VIEW` with the table id and the format. Those rows do not store a diagnosis, a result value, a license number, or a national ID.
 - Hospital overview counts distinct patients with a visit, an appointment that was not cancelled, or an admission in the range, plus admissions, discharges, average daily bed occupancy, emergency encounters, and outpatient encounters. Clinical counts ICD-10 diagnoses on encounters in the range, average lab turnaround from the stored minutes, radiology minutes from order to delivery, and critical lab flags. Decision-support alerts are the stored critical-result and early-warning events. The override rate is overrides divided by those alerts plus overrides. Operations uses discharged stays for the average length of stay, a daily occupancy trend, and the no-show share of appointments that already started and were not cancelled. Finance sums charges in the range by department and by month. Outstanding balances are unpaid patient shares now. Claim rejection uses claims created in the range. Inventory values quantity still on hand, usable stock below the reorder level, and batches expiring within 90 days. HR counts active staff by department, approved leave that overlaps the range, and licenses due within 30 days.
+- Public health lives at `/public-health` for a doctor, a nurse, or an admin. The page shows counts only. It does not show a name, a medical record number, a national ID, a phone number, or a street address.
+- `Area` stores one latitude and longitude for a governorate, a city, or a district. Those points are centroids for the map, not home addresses. A case is drawn on the matching area. A city match is used when the district is not in the catalog, and the governorate match is used when the city is not in the catalog. An area that is not in the catalog is counted in the table and is not placed on the map.
+- The map is Leaflet on OpenStreetMap tiles. Each area with cases in the selected dates is one circle. The circle is larger when the count is higher. Filters are an ICD-10 group (the first three characters, such as `J18` or `A09`), an age group, and a date range. The default range is the last 35 days.
+- A notifiable disease is a row in `NotifiableDisease` with an ICD-10 prefix. The seeded list is infectious gastroenteritis (`A09`), tuberculosis (`A15`), whooping cough (`A37`), acute hepatitis B (`B16`), chronic viral hepatitis (`B18`), HIV disease (`B20`), malaria (`B54`), and pneumonia (`J18`). Saving a matching diagnosis writes a `CaseReport` with the disease, the code, sex, age group, governorate, city, district, and the encounter date. The report does not copy the patient id into the audit row. Removing the diagnosis deletes the report. The list exports as CSV or as a FHIR collection of Condition resources. The FHIR patient is contained, has sex and an age-group extension, and an address of state, city, and district only.
+- An outbreak alert is a notifiable disease in one area where this week's cases are greater than twice the weekly average of the previous 28 days. A disease with no cases in those 28 days alerts on the first case this week, because twice a zero average is zero. Opening the page writes `VIEW` on `CaseReport` with the dates and the filters. Export writes `VIEW` with the format. Those rows do not store a name or a national ID.
 - Admin at `/admin` is the user directory. The sidebar modules are available.

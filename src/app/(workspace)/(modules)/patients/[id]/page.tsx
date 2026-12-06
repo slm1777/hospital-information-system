@@ -152,6 +152,7 @@ async function PatientProfile({
           <Item label="Address" value={patient.address} />
           <Item label="Governorate" value={patient.governorate} />
           <Item label="City" value={patient.city} />
+          <Item label="District" value={patient.district} />
           <Item label="Emergency contact" value={patient.emergencyContactName} />
           <Item label="Emergency phone" value={patient.emergencyContactPhone} />
           <Item label="Insurance provider" value={patient.insuranceProvider} />

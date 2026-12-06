@@ -45,6 +45,7 @@ async function EditPatientForm({
     address: patient.address,
     governorate: patient.governorate,
     city: patient.city,
+    district: patient.district,
     emergencyContactName: patient.emergencyContactName,
     emergencyContactPhone: patient.emergencyContactPhone,
     insuranceProvider: patient.insuranceProvider,

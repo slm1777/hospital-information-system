@@ -7,6 +7,7 @@ import { seedInventory } from "./inventory-seed";
 import { drugInteractions } from "../src/lib/cdss/interactions";
 import { cdssRules } from "../src/lib/cdss/rules";
 import { icd10Codes } from "./icd10-codes";
+import { areaCatalog, notifiableCatalog } from "../src/app/(workspace)/(modules)/public-health/catalog";
 import { labCatalog } from "./lab-catalog";
 import { radiologyCatalog } from "./radiology-catalog";
 
@@ -176,6 +177,28 @@ async function main() {
         strength: entry.strength,
         unitPrice: entry.unitPrice,
       },
+    });
+  }
+
+  for (const area of areaCatalog) {
+    await prisma.area.upsert({
+      where: {
+        governorate_city_district: {
+          governorate: area.governorate,
+          city: area.city,
+          district: area.district,
+        },
+      },
+      update: { latitude: area.latitude, longitude: area.longitude },
+      create: area,
+    });
+  }
+
+  for (const disease of notifiableCatalog) {
+    await prisma.notifiableDisease.upsert({
+      where: { prefix: disease.prefix },
+      update: { name: disease.name },
+      create: disease,
     });
   }
 

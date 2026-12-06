@@ -3,6 +3,7 @@
 import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { logAction } from "@/lib/audit";
+import { recordCaseFromDiagnosis } from "../public-health/surveillance";
 import { evaluatePatient } from "@/lib/cdss/facts";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
@@ -347,6 +348,7 @@ export async function addDiagnosis(
       entityId: diagnosis.id,
       details: { encounterId: encounter.id, code: icd.code },
     });
+    await recordCaseFromDiagnosis(diagnosis.id, actor.id);
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return { error: "This code is already on the encounter." };
