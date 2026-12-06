@@ -1,0 +1,8 @@
+---
+description: Commit and push each finished feature step without asking
+alwaysApply: true
+---
+
+When a requested feature step is finished, commit it and push to `origin` without asking. Include the project-context update in that commit.
+
+Do not commit `.env`, databases, or other secrets. Follow the repository git safety rules: no config changes, no force push, no skipped hooks.
