@@ -2,6 +2,7 @@ import { logAction } from "@/lib/audit";
 import { ruleEnabled } from "@/lib/cdss/facts";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { InventoryStockError, consumeLabReagent } from "../inventory/stock";
 import { canCollectSpecimen, canEnterResult, canVerifyResult } from "./access";
 import { isCritical, type ResultFlagName } from "./labels";
 import { ageGroupFor, flagValue, referenceFor } from "./range";
@@ -128,8 +129,12 @@ export async function saveResult(
     return { error: "This test has no reference range for the patient's age group." };
   }
   const flag = flagValue(value, range.low, range.high);
-  const saved = order.labResult
-    ? await prisma.labResult.update({
+  const labTestId = order.labTest.id;
+  let saved;
+  let consumed: { groupId: string } | null = null;
+  try {
+    if (order.labResult) {
+      saved = await prisma.labResult.update({
         where: { id: order.labResult.id },
         data: {
           value,
@@ -141,20 +146,34 @@ export async function saveResult(
           enteredById: actor.id,
           enteredAt: new Date(),
         },
-      })
-    : await prisma.labResult.create({
-        data: {
-          orderId: order.id,
-          specimenId: order.specimen.id,
-          value,
-          unit,
-          referenceLow: range.low,
-          referenceHigh: range.high,
-          flag,
-          comment,
-          enteredById: actor.id,
-        },
       });
+    } else {
+      const created = await prisma.$transaction(async (tx) => {
+        const result = await tx.labResult.create({
+          data: {
+            orderId: order.id,
+            specimenId: order.specimen!.id,
+            value,
+            unit,
+            referenceLow: range.low,
+            referenceHigh: range.high,
+            flag,
+            comment,
+            enteredById: actor.id,
+          },
+        });
+        const stock = await consumeLabReagent(tx, { labTestId, actorId: actor.id, orderId: order.id });
+        return { result, stock };
+      });
+      saved = created.result;
+      consumed = created.stock;
+    }
+  } catch (error) {
+    if (error instanceof InventoryStockError) {
+      return { error: error.message };
+    }
+    throw error;
+  }
   await logAction({
     userId: actor.id,
     action: order.labResult ? "UPDATE" : "CREATE",
@@ -162,6 +181,15 @@ export async function saveResult(
     entityId: saved.id,
     details: { orderId: order.id, flag },
   });
+  if (consumed) {
+    await logAction({
+      userId: actor.id,
+      action: "CREATE",
+      entity: "StockMovement",
+      entityId: consumed.groupId,
+      details: { type: "ISSUE", referenceType: "lab_result", referenceId: order.id },
+    });
+  }
   return { ok: true as const, flag };
 }
 

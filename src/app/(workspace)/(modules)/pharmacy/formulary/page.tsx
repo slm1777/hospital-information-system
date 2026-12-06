@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { logAction } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
+import { pharmacyStockMap } from "../../inventory/stock";
 import { PharmacyNav } from "../nav";
 import { money } from "../time";
 
@@ -15,9 +16,12 @@ export default function FormularyPage() {
 
 async function Formulary() {
   const user = await requireModule("pharmacy");
-  const drugs = await prisma.formularyDrug.findMany({
-    orderBy: [{ genericName: "asc" }, { strength: "asc" }],
-  });
+  const [drugs, stock] = await Promise.all([
+    prisma.formularyDrug.findMany({
+      orderBy: [{ genericName: "asc" }, { strength: "asc" }],
+    }),
+    pharmacyStockMap(),
+  ]);
   await logAction({
     userId: user.id,
     action: "VIEW",
@@ -29,7 +33,7 @@ async function Formulary() {
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-10">
       <div>
         <h1 className="text-2xl font-semibold text-blue-950">Drug formulary</h1>
-        <p className="text-sm text-slate-600">Stock is reduced when a pharmacist dispenses. Inventory will take over this count later.</p>
+        <p className="text-sm text-slate-600">Stock is the usable quantity in the pharmacy store. Dispensing takes the earliest expiry first and skips expired batches.</p>
       </div>
       <PharmacyNav current="formulary" />
       <div className="overflow-x-auto rounded-lg border border-blue-100 bg-white">
@@ -52,7 +56,7 @@ async function Formulary() {
                 <td className="px-3 py-2">{drug.form}</td>
                 <td className="px-3 py-2">{drug.strength}</td>
                 <td className="px-3 py-2">{money(drug.unitPrice)}</td>
-                <td className="px-3 py-2">{drug.stock}</td>
+                <td className="px-3 py-2">{stock.get(drug.id) ?? 0}</td>
               </tr>
             ))}
           </tbody>

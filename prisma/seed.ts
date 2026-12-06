@@ -1,6 +1,7 @@
 import { BedType, DepartmentType, ImagingModality, PrismaClient, Role, Weekday } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { formularyCatalog } from "./formulary";
+import { seedInventory } from "./inventory-seed";
 import { drugInteractions } from "../src/lib/cdss/interactions";
 import { cdssRules } from "../src/lib/cdss/rules";
 import { icd10Codes } from "./icd10-codes";
@@ -165,7 +166,14 @@ async function main() {
         drugClass: entry.drugClass,
         unitPrice: entry.unitPrice,
       },
-      create: entry,
+      create: {
+        genericName: entry.genericName,
+        brand: entry.brand,
+        drugClass: entry.drugClass,
+        form: entry.form,
+        strength: entry.strength,
+        unitPrice: entry.unitPrice,
+      },
     });
   }
 
@@ -313,6 +321,8 @@ async function main() {
       }
     }
   }
+
+  await seedInventory(prisma);
 }
 
 main()

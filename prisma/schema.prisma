@@ -52,6 +52,7 @@ model Department {
   schedules    DoctorSchedule[]
   appointments Appointment[]
   wards        Ward[]
+  stockMoves   StockMovement[]
 }
 
 model User {
@@ -82,6 +83,8 @@ model User {
   pharmacyDispensed   PharmacyFill[]    @relation("PharmacyDispensed")
   pharmacyRejected    PharmacyFill[]    @relation("PharmacyRejected")
   marDoses            MarDose[]
+  stockMovements      StockMovement[]
+  purchaseOrders      PurchaseOrder[]
 }
 
 model AuditLog {
@@ -376,6 +379,7 @@ model LabTest {
   price        Float
   ranges       LabReferenceRange[]
   orders       Order[]
+  reagent      InventoryItem?
 }
 
 model LabReferenceRange {
@@ -749,9 +753,9 @@ model FormularyDrug {
   form        String
   strength    String
   unitPrice   Float
-  stock       Int
   orders      Order[]
   fills       PharmacyFill[]
+  inventoryItem InventoryItem?
 
   @@unique([genericName, brand, form, strength])
 }
@@ -806,4 +810,164 @@ model MarDose {
 
   @@unique([orderId, scheduledAt])
   @@index([scheduledAt])
+}
+
+enum ItemCategory {
+  MEDICINE
+  CONSUMABLE
+  DEVICE
+  LAB_REAGENT
+}
+
+enum StoreKind {
+  MAIN
+  PHARMACY
+  WARD
+  LAB
+}
+
+enum MovementType {
+  RECEIPT
+  ISSUE
+  TRANSFER
+  ADJUSTMENT
+}
+
+enum PurchaseStatus {
+  OPEN
+  PARTIAL
+  RECEIVED
+  CANCELLED
+}
+
+enum EquipmentStatus {
+  IN_SERVICE
+  OUT_OF_SERVICE
+}
+
+model Supplier {
+  id             String          @id @default(cuid())
+  name           String          @unique
+  phone          String          @default("")
+  email          String          @default("")
+  address        String          @default("")
+  items          InventoryItem[]
+  purchaseOrders PurchaseOrder[]
+}
+
+model Store {
+  id        String       @id @default(cuid())
+  name      String       @unique
+  kind      StoreKind
+  batches   StockBatch[]
+  movements StockMovement[]
+  equipment Equipment[]
+}
+
+model InventoryItem {
+  id               String        @id @default(cuid())
+  name             String
+  category         ItemCategory
+  unit             String
+  reorderLevel     Int
+  useQuantity      Int           @default(1)
+  supplierId       String
+  supplier         Supplier      @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  formularyDrugId  String?       @unique
+  formularyDrug    FormularyDrug? @relation(fields: [formularyDrugId], references: [id], onDelete: Restrict)
+  labTestId        String?       @unique
+  labTest          LabTest?      @relation(fields: [labTestId], references: [id], onDelete: Restrict)
+  batches          StockBatch[]
+  movements        StockMovement[]
+  purchaseLines    PurchaseLine[]
+  equipment        Equipment[]
+
+  @@unique([name, category])
+}
+
+model StockBatch {
+  id          String          @id @default(cuid())
+  itemId      String
+  item        InventoryItem   @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  storeId     String
+  store       Store           @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  batchNumber String
+  expiryDate  DateTime?
+  quantity    Int
+  unitCost    Float
+  receivedAt  DateTime        @default(now())
+  movements   StockMovement[]
+
+  @@unique([itemId, storeId, batchNumber])
+  @@index([storeId, expiryDate])
+}
+
+model StockMovement {
+  id            String       @id @default(cuid())
+  type          MovementType
+  itemId        String
+  item          InventoryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  storeId       String
+  store         Store        @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  batchId       String
+  batch         StockBatch   @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  quantity      Int
+  side          String       @default("")
+  counterStoreId String?
+  departmentId  String?
+  department    Department?  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  purchaseOrderId String?
+  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  referenceType String       @default("")
+  referenceId   String       @default("")
+  note          String       @default("")
+  groupId       String
+  createdById   String
+  createdBy     User         @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt     DateTime     @default(now())
+
+  @@index([itemId, createdAt])
+  @@index([type, createdAt])
+  @@index([groupId])
+}
+
+model PurchaseOrder {
+  id          String         @id @default(cuid())
+  number      String         @unique
+  supplierId  String
+  supplier    Supplier       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  status      PurchaseStatus @default(OPEN)
+  createdById String
+  createdBy   User           @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime       @default(now())
+  lines       PurchaseLine[]
+  movements   StockMovement[]
+}
+
+model PurchaseLine {
+  id               String        @id @default(cuid())
+  orderId          String
+  order            PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  itemId           String
+  item             InventoryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  quantityOrdered  Int
+  quantityReceived Int           @default(0)
+  unitCost         Float
+
+  @@unique([orderId, itemId])
+}
+
+model Equipment {
+  id              String          @id @default(cuid())
+  itemId          String
+  item            InventoryItem   @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  serialNumber    String          @unique
+  storeId         String
+  store           Store           @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  locationNote    String          @default("")
+  maintenanceDue  DateTime
+  status          EquipmentStatus @default(IN_SERVICE)
+  createdAt       DateTime        @default(now())
+
+  @@index([maintenanceDue])
 }

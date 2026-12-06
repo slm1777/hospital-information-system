@@ -47,7 +47,7 @@ export function DispenseForm({ orderId, stock }: { orderId: string; stock: numbe
         Quantity
         <input className={fieldClassName} name="quantity" type="number" min={1} max={1000} required defaultValue={1} />
       </label>
-      <p className="text-sm text-slate-600">{stock} in stock</p>
+      <p className="text-sm text-slate-600">{stock} usable in the pharmacy store. The earliest expiry is dispensed first.</p>
       {state.error ? <p className="text-sm text-destructive">{state.error}</p> : null}
       <div>
         <button type="submit" disabled={pending} className="rounded-lg bg-blue-800 px-3 py-2 text-sm font-medium text-white disabled:opacity-60">

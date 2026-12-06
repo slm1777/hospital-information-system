@@ -4,6 +4,7 @@ import { evaluatePatient } from "@/lib/cdss/facts";
 import type { CdssAlertView } from "@/lib/cdss/types";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { InventoryStockError, dispenseMedicineStock } from "../inventory/stock";
 import { canDispense, canRecordAdministration } from "./access";
 import { scheduleDoses } from "./schedule";
 import { parseLocalInput } from "./time";
@@ -18,7 +19,7 @@ class PharmacyRuleError extends Error {
 }
 
 function ruled(error: unknown) {
-  if (error instanceof PharmacyRuleError) {
+  if (error instanceof PharmacyRuleError || error instanceof InventoryStockError) {
     return { error: error.message };
   }
   return null;
@@ -216,13 +217,12 @@ export async function dispenseOrder(actor: Actor, input: { orderId: string; quan
   const doses = order.encounter.type === "INPATIENT" ? scheduleDoses(order.frequency, dispensedAt) : [];
   try {
     const saved = await prisma.$transaction(async (tx) => {
-      const stocked = await tx.formularyDrug.updateMany({
-        where: { id: order.formularyDrug!.id, stock: { gte: quantity } },
-        data: { stock: { decrement: quantity } },
+      const issued = await dispenseMedicineStock(tx, {
+        formularyDrugId: order.formularyDrug!.id,
+        quantity,
+        actorId: actor.id,
+        fillId: order.pharmacyFill!.id,
       });
-      if (stocked.count !== 1) {
-        throw new PharmacyRuleError("There is not enough stock to dispense this quantity.");
-      }
       const claimed = await tx.pharmacyFill.updateMany({
         where: { id: order.pharmacyFill!.id, status: "VERIFIED" },
         data: { status: "DISPENSED", quantity, dispensedById: actor.id, dispensedAt },
@@ -244,8 +244,7 @@ export async function dispenseOrder(actor: Actor, input: { orderId: string; quan
           data: doses.map((scheduledAt) => ({ orderId: order.id, scheduledAt })),
         });
       }
-      const drug = await tx.formularyDrug.findUnique({ where: { id: order.formularyDrug!.id }, select: { stock: true } });
-      return { charge, stock: drug?.stock ?? 0 };
+      return { charge, stockGroupId: issued.groupId };
     });
     await logAction({
       userId: actor.id,
@@ -256,10 +255,10 @@ export async function dispenseOrder(actor: Actor, input: { orderId: string; quan
     });
     await logAction({
       userId: actor.id,
-      action: "UPDATE",
-      entity: "FormularyDrug",
-      entityId: order.formularyDrug.id,
-      details: { stock: saved.stock, quantity },
+      action: "CREATE",
+      entity: "StockMovement",
+      entityId: saved.stockGroupId,
+      details: { type: "ISSUE", quantity, referenceType: "pharmacy_dispense", referenceId: order.pharmacyFill.id },
     });
     await logAction({
       userId: actor.id,

@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { logAction } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
+import { pharmacyStockFor } from "../../inventory/stock";
 import { canDispense } from "../access";
 import { DispenseForm, RejectForm, VerifyForm } from "../forms";
 import { PharmacyNav } from "../nav";
@@ -43,6 +44,7 @@ async function PharmacyOrder({ params }: { params: Promise<{ id: string }> }) {
   const alerts = order.status === "ORDERED" ? await reviewAlerts(order.id) : [];
   const dispense = canDispense(user.role);
   const drug = order.formularyDrug;
+  const stock = drug ? await pharmacyStockFor(drug.id) : 0;
 
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-10">
@@ -79,7 +81,7 @@ async function PharmacyOrder({ params }: { params: Promise<{ id: string }> }) {
         )}
         {order.pharmacyFill?.status === "REJECTED" ? <p>Rejection reason: {order.pharmacyFill.rejectReason}</p> : null}
         {order.pharmacyFill?.charge ? <p>Charge {money(order.pharmacyFill.charge.amount)}</p> : null}
-        {drug && order.pharmacyFill?.status !== "DISPENSED" ? <p>{drug.stock} in stock</p> : null}
+        {drug && order.pharmacyFill?.status !== "DISPENSED" ? <p>{stock} usable in the pharmacy store</p> : null}
       </section>
       {dispense && order.status === "ORDERED" ? (
         <section className="rounded-lg border border-blue-100 bg-white p-4">
@@ -91,7 +93,7 @@ async function PharmacyOrder({ params }: { params: Promise<{ id: string }> }) {
       {dispense && order.pharmacyFill?.status === "VERIFIED" && drug ? (
         <section className="rounded-lg border border-blue-100 bg-white p-4">
           <h2 className="mb-3 font-semibold text-blue-950">Dispense</h2>
-          <DispenseForm orderId={order.id} stock={drug.stock} />
+          <DispenseForm orderId={order.id} stock={stock} />
         </section>
       ) : null}
       {dispense && order.status !== "CANCELLED" && order.status !== "COMPLETED" ? (
