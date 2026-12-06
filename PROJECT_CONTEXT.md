@@ -9,7 +9,7 @@ Build a Hospital Information System for the Biomedical Information Systems cours
 Medical components:
 
 - EMR — electronic medical record for a single encounter or care episode
-- EHR — longitudinal electronic health record across encounters
+- EHR — a person's health data from different healthcare settings, exchanged across a transinstitutional system. See EMR vs EHR below.
 - LIS — laboratory information system
 - RIS — radiology information system
 - PACS — picture archiving and communication for medical images
@@ -44,7 +44,8 @@ src/app/                   App Router pages and route handlers
 src/app/(workspace)/       Signed-in shell: sidebar, top bar, home, and modules
 src/app/(workspace)/(modules)/admin/      Admin user administration
 src/app/(workspace)/(modules)/patients/   Master Patient Index: list, register, profile, edit
-src/app/(workspace)/(modules)/emr/        Chart screens, forms, and ICD-10 search used by the patient EMR tab
+src/app/(workspace)/(modules)/emr/        Chart screens, FHIR mapping, import, timeline, and the patient EMR tab
+src/app/api/fhir/                         Read-only FHIR R4 API
 src/app/(workspace)/(modules)/appointments/  Clinic hours, booking, today’s queue, and the patient Appointments tab
 src/app/(workspace)/(modules)/admissions/  Wards, bed board, admit, transfer, discharge, and the patient Admissions tab
 src/app/(workspace)/(modules)/orders/  Order entry from an encounter, catalogs, and the patient Orders tab
@@ -79,7 +80,7 @@ The signed-in shell groups navigation into Medical and Administrative. The hospi
 | Module | Section | Route | Status |
 | --- | --- | --- | --- |
 | Patients | Medical | `/patients` | Master Patient Index: list, register, profile |
-| EMR | Medical | `/emr` | Patient chart on the profile EMR tab; `/emr` searches for a chart |
+| EMR | Medical | `/emr` | Hospital chart, combined timeline, FHIR export, and import from another facility |
 | Appointments | Medical | `/appointments` | Clinic hours, booking, today’s queue, and the daily calendar |
 | Admissions and beds | Medical | `/admissions` | Bed board, admit, transfer, discharge, and the census |
 | Orders | Medical | `/orders` | Lab, radiology, and medication orders from an encounter |
@@ -94,9 +95,23 @@ The signed-in shell groups navigation into Medical and Administrative. The hospi
 | Reports | Administrative | `/reports` | Coming soon |
 | Admin | Administrative | `/admin` | User administration is available |
 
-EHR is the longitudinal record and will be built with Patients. Older paths `/lis`, `/ris`, `/scheduling`, and `/users` redirect to `/laboratory`, `/radiology`, `/appointments`, and `/admin`.
+The EHR is not a separate module. It is this hospital's chart plus records exchanged with other facilities. See EMR vs EHR. Older paths `/lis`, `/ris`, `/scheduling`, and `/users` redirect to `/laboratory`, `/radiology`, `/appointments`, and `/admin`.
 
-`/api/<module>` returns `{ status: "not implemented" }` when the role is allowed.
+`/api/<module>` returns `{ status: "not implemented" }` when the role is allowed. `/api/fhir` is the read-only FHIR API and is separate from that placeholder.
+
+## EMR vs EHR
+
+The lecture defines the EHR as a person's health data collected from different healthcare settings and stored across a transinstitutional health information system.
+
+The EMR is this hospital's chart. Encounters, notes, vitals, diagnoses, orders, medications, allergies, immunizations, released lab results, signed imaging reports, and stored images belong to Teaching Hospital. Those rows stay in the local tables.
+
+The EHR is that chart together with records that came from other facilities, in a form another system can read. This project uses FHIR R4.
+
+- `/api/fhir` is read-only. A caller sends `Authorization: Bearer` with `FHIR_ACCESS_TOKEN`. It publishes Patient, Encounter, Condition, Observation (vitals and released lab results), MedicationRequest, AllergyIntolerance, Immunization, DiagnosticReport (released labs and signed imaging reports), and ImagingStudy. Search for anything except Patient requires `patient`. A patient who has not consented is refused with an OperationOutcome.
+- Export patient summary downloads one FHIR collection Bundle (JSON) for one patient from the EMR tab. The same consent rule applies. The audit row is `VIEW` on `FhirBundle` with `scope: "export"`. It does not copy the national ID or the note text into the audit.
+- Import from another facility uploads a FHIR Bundle, previews it, then saves the entries as external records tagged with the source facility. The bundle's Patient must match this chart by MRN, national ID, or patient id. The facility name cannot be Teaching Hospital. Saving does not update encounters, orders, results, or the medication list. A second import of the same external id is left as already stored. The audit row is `CREATE` on `ExternalRecord` with the facility name and the counts.
+- The EMR timeline lists local events and external events together. Each row has a badge: Teaching Hospital, or the facility named at import.
+- `sharingConsent` defaults to false. Until it is true, the FHIR API and the export refuse that patient. Recording or withdrawing consent writes `UPDATE` on `Patient` with the field name `sharingConsent`. Import does not require consent, because it brings records in rather than sending them out. A doctor, nurse, receptionist, or admin can change the flag. Doctors and nurses do that from the chart. Reception can do it from the patient overview.
 
 ## Access control
 
@@ -126,7 +141,8 @@ The sidebar and home table show only rows this map allows.
 `src/proxy.ts` reads the NextAuth JWT and:
 
 - sends anonymous page requests to `/login`
-- returns HTTP 401 for anonymous API requests
+- lets `/api/fhir` through so the route can check its own bearer token
+- returns HTTP 401 for other anonymous API requests
 - sends a signed-in user to `/access-denied` when the page is outside their role
 - returns HTTP 403 `{ "error": "Access denied" }` for an API route outside their role
 
@@ -136,7 +152,7 @@ Pages and route handlers check the same map again. The proxy does not query the 
 
 Implemented in `prisma/schema.prisma`.
 
-Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`, `20261205233739_radiology`, `20261205234716_pacs`, `20261206000654_cdss`, `20261206002708_pharmacy`, `20261206205500_inventory`, `20261206213000_billing`, `20261206220000_hr`.
+Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`, `20261205233739_radiology`, `20261205234716_pacs`, `20261206000654_cdss`, `20261206002708_pharmacy`, `20261206205500_inventory`, `20261206213000_billing`, `20261206220000_hr`, `20261206223000_ehr`.
 
 ### Department
 
@@ -200,8 +216,13 @@ The Master Patient Index. `nationalId` is indexed and is not unique, so a warned
 | insuranceProvider | String | Optional |
 | policyNumber | String | Optional |
 | bloodGroup | BloodGroup, optional | `A_POSITIVE` through `O_NEGATIVE`, or `UNKNOWN`. Empty in the form stores null |
+| sharingConsent | Boolean | Default `false`. Sharing stays blocked until this is true |
 | createdAt | DateTime | Set when the row is created |
 | updatedAt | DateTime | Set on each save |
+
+### ExternalRecord
+
+One FHIR resource imported from another facility. `facilityName` is the source. `resourceType` is the FHIR type. `externalId` is that resource's id. The same patient, facility, type, and external id are stored once. `summary` is the short timeline text. `payload` is the FHIR JSON. `occurredAt` is the date taken from the resource when it has one. Deleting the patient deletes these rows. They are not copied into Encounter, Order, or the other local clinical tables.
 
 ### Encounter
 
@@ -517,7 +538,7 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - A new or edited patient warns when the national ID already exists, or when the same name and date of birth already exist. The user can open the existing chart or confirm and save anyway.
 - Only `RECEPTIONIST`, `NURSE`, `DOCTOR`, and `ADMIN` can register or edit. `LAB_TECH`, `RADIOLOGIST`, and `PHARMACIST` can search and open a profile. Billing, HR, and inventory cannot open Patients.
 - The patient profile tabs are Overview, EMR, Appointments, Admissions, Orders, Results, Imaging, and Billing. Overview, EMR, Appointments, Admissions, Orders, Results, and Imaging have data. The Billing tab lists that patient's invoices, with the total and the balance, for roles that can open the patient. A role that can also open Billing gets a link to the invoice. Accountants do not open Patients; they work from `/billing`.
-- The EMR is the chart on the patient profile EMR tab. `/emr` searches by MRN or name and opens that tab. Every chart screen shows a summary header: name, age, sex, MRN, allergies in red, and active problems.
+- The EMR is the chart on the patient profile EMR tab. `/emr` searches by MRN or name and opens that tab. Every chart screen shows a summary header: name, age, sex, MRN, allergies in red, and active problems. The same tab shows the combined timeline, sharing consent, export, and import. Local rows keep the Teaching Hospital badge. Imported rows keep the source facility badge.
 - A doctor writes the clinical note, assessment, plan, and ICD-10 diagnoses. A nurse writes vital signs, including the calculated BMI. Doctor, nurse, and admin can open encounters and maintain medications, allergies, immunizations, history, and the problem list. Other roles that can open the patient profile see a short message on the EMR tab.
 - Opening a chart writes a `VIEW` audit row for `EmrChart`. Opening an encounter writes `VIEW` for `Encounter`. Creates and edits write `CREATE` or `UPDATE` with field names, status, or the ICD-10 code. The audit row does not store the note text. Removing an entry is an `UPDATE` with `change: "removed"`.
 - Released laboratory results appear on the chart Lab results section and on the patient Results tab, with the flag and the technician comment. A trend chart is drawn when the same test has been released more than once. Results that are not released stay off the chart.
@@ -560,5 +581,6 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - HR lives at `/hr` for an HR officer or an admin. Staff, the weekly roster, attendance, every leave request, payroll, job postings, and training are on that module. Each signed-in user opens `/me` for their own payslips and leave requests. A department head also sees pending leave for their department there and can approve or reject it. An admin can decide any request. Nobody decides their own leave. The HR officer can file leave for someone else and can see every request. Approve and reject stay with the department head or an admin.
 - The roster is one department and one week, Monday through Sunday, in morning, evening, and night slots. A person on two slots the same day is flagged and the shifts are kept. Attendance supplies the overtime hours used by payroll. A monthly run uses basic salary plus allowances plus overtime, minus the deductions entered for that run and minus unpaid emergency leave. The run page totals net pay by department. Each payslip opens as a PDF with the Teaching Hospital header, the employee name, staff number, department, job title, and the pay lines. The PDF does not include a license number.
 - Recruitment stores an open posting, applicants, and the interview stage. Hiring creates the employee record and does not create a login. Training stores courses, attendance, and certificates. The HR home page warns when a license or a mandatory certificate expires within 30 days, and when a doctor or nurse has no record of a mandatory course such as CPR/BLS. Creating or editing an employee writes `CREATE` or `UPDATE` with the staff number and department. The audit row does not store the license number, qualifications, or salary. Leave writes `CREATE` with the type and the day count, and `UPDATE` with the decision. The reason stays off the audit row. A payroll run writes `CREATE` with the year and month. A payslip PDF writes `VIEW`. Running the seed again does not overwrite salary, allowances, a license, or training that already exists.
+- FHIR mapping stays inside the EMR module. Conditions come from diagnoses and the problem list. Observations come from encounter vitals and from lab results that have been released. Medication requests come from the chart medication list and from medication orders. Diagnostic reports come from released lab results and from signed imaging reports. Imaging studies come from the local archive and do not include file paths. Draft reports and results that are not released stay off the API. Writes to `/api/fhir` return 405. The demo bearer token is `FHIR_ACCESS_TOKEN` in `.env`, with the example value `course-fhir-demo-token`.
 - Reports at `/reports` stays an administrative summary for later. Clinical roles do not see it.
 - Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, Admissions, Orders, Laboratory, Radiology, PACS, CDSS, Pharmacy, Inventory, Billing, HR, and Admin still render “Coming soon”.

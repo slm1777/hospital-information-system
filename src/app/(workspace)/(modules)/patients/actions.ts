@@ -260,3 +260,33 @@ export async function updatePatient(
 
   redirect(`/patients/${updated.id}`);
 }
+
+export async function setSharingConsent(formData: FormData) {
+  const actor = await requirePatientEditor();
+  const patientId = String(formData.get("patientId") ?? "");
+  const sharingConsent = formData.get("sharingConsent") === "yes";
+  const existing = await prisma.patient.findUnique({
+    where: { id: patientId },
+    select: { id: true, sharingConsent: true },
+  });
+  if (!existing) {
+    redirect("/patients");
+  }
+  if (existing.sharingConsent !== sharingConsent) {
+    await prisma.patient.update({ where: { id: existing.id }, data: { sharingConsent } });
+    await logAction({
+      userId: actor.id,
+      action: "UPDATE",
+      entity: "Patient",
+      entityId: existing.id,
+      details: { fields: ["sharingConsent"] },
+    });
+  }
+  const returnTo = String(formData.get("returnTo") ?? "");
+  const allowed = new Set([
+    `/patients/${existing.id}`,
+    `/patients/${existing.id}?tab=overview`,
+    `/patients/${existing.id}?tab=emr`,
+  ]);
+  redirect(allowed.has(returnTo) ? returnTo : `/patients/${existing.id}`);
+}

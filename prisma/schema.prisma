@@ -127,9 +127,11 @@ model Patient {
   insuranceProvider     String      @default("")
   policyNumber          String      @default("")
   bloodGroup            BloodGroup?
+  sharingConsent        Boolean     @default(false)
   createdAt             DateTime    @default(now())
   updatedAt             DateTime    @updatedAt
   encounters            Encounter[]
+  externalRecords       ExternalRecord[]
   medications           Medication[]
   allergies             Allergy[]
   immunizations         Immunization[]
@@ -1222,4 +1224,20 @@ model TrainingRecord {
 
   @@index([employeeId])
   @@index([expiresOn])
+}
+
+model ExternalRecord {
+  id           String    @id @default(cuid())
+  patientId    String
+  patient      Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  facilityName String
+  resourceType String
+  externalId   String
+  occurredAt   DateTime?
+  summary      String
+  payload      Json
+  importedAt   DateTime  @default(now())
+
+  @@unique([patientId, facilityName, resourceType, externalId])
+  @@index([patientId, occurredAt])
 }

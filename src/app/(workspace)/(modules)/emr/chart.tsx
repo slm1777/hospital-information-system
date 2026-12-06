@@ -18,7 +18,9 @@ import {
   setProblemStatus,
 } from "./actions";
 import { AllergyForm, EncounterVisitForm, HistoryForm, ImmunizationForm, MedicationForm, ProblemForm } from "./forms";
+import { RecordExchange } from "./exchange";
 import { EmrHeader } from "./header";
+import { RecordTimeline } from "./timeline";
 import {
   allergySeverityLabels,
   allergyTypeLabels,
@@ -75,6 +77,8 @@ export async function EmrChart({
   return (
     <div className="flex flex-col gap-6">
       <EmrHeader patient={patient} allergies={patient.allergies} problems={activeProblems} />
+      <RecordTimeline patientId={patient.id} />
+      <RecordExchange patientId={patient.id} consent={patient.sharingConsent} canEdit={canEdit} />
       <DecisionSupport patientId={patient.id} viewerId={viewerId} />
 
       <Section id="encounters" title="Encounters">

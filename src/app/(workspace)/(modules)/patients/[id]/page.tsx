@@ -5,6 +5,7 @@ import { PatientAdmissions } from "../../admissions/patient-list";
 import { PatientOrders } from "../../orders/patient-list";
 import { PatientAppointments } from "../../appointments/patient-list";
 import { EmrChart } from "../../emr/chart";
+import { ConsentControl } from "../../emr/consent";
 import { ReleasedLabResults } from "../../laboratory/results";
 import { PatientInvoices } from "../../billing/patient-list";
 import { DeliveredImagingReports } from "../../radiology/imaging";
@@ -156,6 +157,17 @@ async function PatientProfile({
           <Item label="Insurance provider" value={patient.insuranceProvider} />
           <Item label="Policy number" value={patient.policyNumber} />
           <Item label="Registered" value={patient.createdAt.toISOString().slice(0, 10)} />
+          <div className="sm:col-span-2">
+            <dt className="text-xs font-medium tracking-wide text-slate-500 uppercase">Sharing consent</dt>
+            <dd className="mt-1">
+              <ConsentControl
+                patientId={patient.id}
+                consent={patient.sharingConsent}
+                canEdit={canEditPatients(user.role)}
+                returnTo={`/patients/${patient.id}?tab=overview`}
+              />
+            </dd>
+          </div>
         </dl>
       ) : (
         <PatientInvoices patientId={patient.id} viewerId={user.id} role={user.role} />
