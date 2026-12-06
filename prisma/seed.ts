@@ -1,6 +1,7 @@
 import { BedType, DepartmentType, ImagingModality, PrismaClient, Role, Weekday } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { formularyCatalog } from "./formulary";
+import { seedBilling } from "./billing-seed";
 import { seedInventory } from "./inventory-seed";
 import { drugInteractions } from "../src/lib/cdss/interactions";
 import { cdssRules } from "../src/lib/cdss/rules";
@@ -323,6 +324,7 @@ async function main() {
   }
 
   await seedInventory(prisma);
+  await seedBilling(prisma);
 }
 
 main()

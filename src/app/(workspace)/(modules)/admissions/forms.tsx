@@ -46,11 +46,12 @@ export function AdmitForm({
   );
 }
 
-export function DischargeForm({ admissionId }: { admissionId: string }) {
+export function DischargeForm({ admissionId, warning }: { admissionId: string; warning?: string }) {
   const [state, action, pending] = useActionState(dischargeAction, {});
   return (
     <form action={action} className="grid gap-3">
       <input type="hidden" name="admissionId" value={admissionId} />
+      {warning ? <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">{warning}</p> : null}
       <Field label="Discharge diagnosis" name="dischargeDiagnosis" />
       <Field label="Treatment given" name="treatmentGiven" />
       <Field label="Discharge medications" name="dischargeMedications" />

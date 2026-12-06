@@ -6,7 +6,7 @@ import { PatientOrders } from "../../orders/patient-list";
 import { PatientAppointments } from "../../appointments/patient-list";
 import { EmrChart } from "../../emr/chart";
 import { ReleasedLabResults } from "../../laboratory/results";
-import { PatientCharges } from "../../pharmacy/charges";
+import { PatientInvoices } from "../../billing/patient-list";
 import { DeliveredImagingReports } from "../../radiology/imaging";
 import { logAction } from "@/lib/audit";
 import { canAccessModule, canEditPatients } from "@/lib/permissions";
@@ -158,7 +158,7 @@ async function PatientProfile({
           <Item label="Registered" value={patient.createdAt.toISOString().slice(0, 10)} />
         </dl>
       ) : (
-        <PatientCharges patientId={patient.id} viewerId={user.id} />
+        <PatientInvoices patientId={patient.id} viewerId={user.id} role={user.role} />
       )}
     </main>
   );

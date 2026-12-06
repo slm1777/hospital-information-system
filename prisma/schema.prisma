@@ -85,6 +85,7 @@ model User {
   marDoses            MarDose[]
   stockMovements      StockMovement[]
   purchaseOrders      PurchaseOrder[]
+  payments            Payment[]
 }
 
 model AuditLog {
@@ -789,14 +790,107 @@ model PharmacyFill {
   @@index([status])
 }
 
+model ServicePrice {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  category  String
+  amount    Float
+  catalogId String?
+
+  @@index([category])
+}
+
+model Payer {
+  id               String           @id @default(cuid())
+  name             String           @unique
+  coveragePercent  Int
+  invoices         Invoice[]
+  claims           InsuranceClaim[]
+}
+
 model Charge {
-  id          String       @id @default(cuid())
-  fillId      String       @unique
-  fill        PharmacyFill @relation(fields: [fillId], references: [id], onDelete: Cascade)
-  amount      Float
-  itemCode    String
+  id             String        @id @default(cuid())
+  patientId      String
+  encounterId    String?
+  admissionId    String?
+  appointmentId  String?       @unique
+  orderId        String?       @unique
+  fillId         String?       @unique
+  fill           PharmacyFill? @relation(fields: [fillId], references: [id], onDelete: Cascade)
+  bedStayId      String?       @unique
+  serviceCode    String
+  category       String
+  description    String
+  quantity       Int           @default(1)
+  unitAmount     Float
+  amount         Float
+  departmentName String        @default("")
+  createdAt      DateTime      @default(now())
+  line           InvoiceLine?
+
+  @@index([patientId, createdAt])
+  @@index([createdAt])
+}
+
+model Invoice {
+  id          String           @id @default(cuid())
+  number      String           @unique
+  patientId   String
+  kind        String
+  encounterId String?          @unique
+  admissionId String?          @unique
+  discount    Float            @default(0)
+  taxPercent  Float            @default(0)
+  payerId     String?
+  payer       Payer?           @relation(fields: [payerId], references: [id], onDelete: Restrict)
+  createdAt   DateTime         @default(now())
+  lines       InvoiceLine[]
+  payments    Payment[]
+  claim       InsuranceClaim?
+
+  @@index([patientId, createdAt])
+}
+
+model InvoiceLine {
+  id          String  @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  chargeId    String  @unique
+  charge      Charge  @relation(fields: [chargeId], references: [id], onDelete: Cascade)
   description String
-  createdAt   DateTime     @default(now())
+  amount      Float
+}
+
+model Payment {
+  id            String   @id @default(cuid())
+  invoiceId     String
+  invoice       Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amount        Float
+  method        String
+  kind          String
+  receiptNumber String   @unique
+  note          String   @default("")
+  createdById   String
+  createdBy     User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt     DateTime @default(now())
+
+  @@index([invoiceId, createdAt])
+  @@index([createdAt])
+}
+
+model InsuranceClaim {
+  id              String   @id @default(cuid())
+  invoiceId       String   @unique
+  invoice         Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  payerId         String
+  payer           Payer    @relation(fields: [payerId], references: [id], onDelete: Restrict)
+  status          String   @default("DRAFT")
+  rejectionReason String   @default("")
+  insurerAmount   Float    @default(0)
+  patientShare    Float    @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }
 
 model MarDose {

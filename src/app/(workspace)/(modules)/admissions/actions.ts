@@ -64,7 +64,8 @@ export async function dischargeAction(
   if ("error" in result) {
     return result;
   }
-  redirect(`/admissions/${admissionId}`);
+  const warning = result.warning ? `?warning=${encodeURIComponent(result.warning)}` : "";
+  redirect(`/admissions/${admissionId}${warning}`);
 }
 
 export async function releaseBedAction(formData: FormData) {

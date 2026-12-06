@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { logAction } from "@/lib/audit";
+import { postConsultationCharge } from "../billing/post";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { canCancelAppointment, canCheckIn, canStartConsultation } from "./access";
@@ -225,6 +226,9 @@ export async function changeAppointmentStatus(
     entityId: appointment.id,
     details: { status },
   });
+  if (status === "COMPLETED") {
+    await postConsultationCharge(actor.id, appointment);
+  }
   return { ok: true as const };
 }
 

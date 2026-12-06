@@ -1,5 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { logAction } from "@/lib/audit";
+import { invoiceTotals } from "../billing/money";
+import { logCharges, postBedCharges } from "../billing/post";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { canAdmit, canDischarge, canReleaseBed, canTransfer } from "./access";
@@ -160,7 +162,13 @@ export async function transferAdmission(actor: Actor, input: { admissionId: stri
       await tx.bedStay.create({
         data: { admissionId: admission.id, bedId: input.bedId, startedAt: now },
       });
-      return { fromBedId: admission.bedId, patientId: admission.patientId };
+      const billed = await postBedCharges(tx, admission.id);
+      return {
+        fromBedId: admission.bedId,
+        patientId: admission.patientId,
+        charges: billed.charges,
+        createdInvoice: billed.createdInvoice,
+      };
     });
     await logAction({
       userId: actor.id,
@@ -169,6 +177,7 @@ export async function transferAdmission(actor: Actor, input: { admissionId: stri
       entityId: input.admissionId,
       details: { fromBedId: moved.fromBedId, toBedId: input.bedId, patientId: moved.patientId },
     });
+    await logCharges(actor.id, moved.charges, moved.createdInvoice);
     return { ok: true as const };
   } catch (error) {
     const known = ruled(error);
@@ -223,7 +232,13 @@ export async function dischargeAdmission(
         where: { id: admission.bedId, status: "OCCUPIED" },
         data: { status: "CLEANING" },
       });
-      return { patientId: admission.patientId, bedId: admission.bedId };
+      const billed = await postBedCharges(tx, admission.id);
+      return {
+        patientId: admission.patientId,
+        bedId: admission.bedId,
+        charges: billed.charges,
+        createdInvoice: billed.createdInvoice,
+      };
     });
     await logAction({
       userId: actor.id,
@@ -232,7 +247,16 @@ export async function dischargeAdmission(
       entityId: input.admissionId,
       details: { status: "DISCHARGED", patientId: closed.patientId, bedId: closed.bedId },
     });
-    return { ok: true as const };
+    await logCharges(actor.id, closed.charges, closed.createdInvoice);
+    const invoice = await prisma.invoice.findUnique({
+      where: { admissionId: input.admissionId },
+      include: { lines: true, payments: true, payer: true },
+    });
+    const balance = invoice ? invoiceTotals(invoice).patientBalance : 0;
+    return {
+      ok: true as const,
+      ...(balance > 0.009 ? { warning: `Unpaid balance ${balance.toFixed(2)}. Discharge can continue.` } : {}),
+    };
   } catch (error) {
     const known = ruled(error);
     if (known) {

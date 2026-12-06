@@ -1,3 +1,5 @@
+import { recordOrderCharge } from "../billing/post";
+
 export type OrderChargeIntent = {
   pending: true;
   orderId: string;
@@ -7,8 +9,12 @@ export type OrderChargeIntent = {
   itemCode: string;
 };
 
-export function prepareOrderCharge(input: Omit<OrderChargeIntent, "pending">): OrderChargeIntent {
-  // TODO: Billing — lab and radiology charges are still created when that module is built.
-  // A medication charge is written by pharmacy when the order is dispensed.
+export async function prepareOrderCharge(
+  actorId: string,
+  input: Omit<OrderChargeIntent, "pending">,
+): Promise<OrderChargeIntent> {
+  if (input.amount != null && input.itemCode) {
+    await recordOrderCharge(actorId, input);
+  }
   return { pending: true, ...input };
 }

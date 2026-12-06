@@ -5,6 +5,7 @@ import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { isMedicationFrequency } from "../pharmacy/schedule";
 import { canPlaceOrder } from "./access";
+import { voidOrderCharge } from "../billing/post";
 import { prepareOrderCharge } from "./billing";
 import type { OrderPriorityName, OrderTypeName } from "./labels";
 import { catalogOrderFields, firstIssue, medicationFields, orderPriorities, orderTypes } from "./schema";
@@ -167,7 +168,7 @@ export async function placeOrder(
     return { order: created, overrides };
   });
   const order = saved.order;
-  const charge = prepareOrderCharge({
+  const charge = await prepareOrderCharge(actor.id, {
     orderId: order.id,
     patientId: order.patientId,
     encounterId: order.encounterId,
@@ -231,5 +232,8 @@ export async function cancelOrder(actor: Actor, orderId: string) {
     entityId: order.id,
     details: { status: "CANCELLED", patientId: order.patientId },
   });
+  if (order.type === "LAB" || order.type === "RADIOLOGY") {
+    await voidOrderCharge(actor.id, order.id);
+  }
   return { ok: true as const };
 }

@@ -4,6 +4,7 @@ import { evaluatePatient } from "@/lib/cdss/facts";
 import type { CdssAlertView } from "@/lib/cdss/types";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { postDrugCharge } from "../billing/post";
 import { InventoryStockError, dispenseMedicineStock } from "../inventory/stock";
 import { canDispense, canRecordAdministration } from "./access";
 import { scheduleDoses } from "./schedule";
@@ -213,7 +214,6 @@ export async function dispenseOrder(actor: Actor, input: { orderId: string; quan
     return { error: "Verify the order before dispensing." };
   }
   const dispensedAt = new Date();
-  const amount = Math.round(order.formularyDrug.unitPrice * quantity * 100) / 100;
   const doses = order.encounter.type === "INPATIENT" ? scheduleDoses(order.frequency, dispensedAt) : [];
   try {
     const saved = await prisma.$transaction(async (tx) => {
@@ -231,20 +231,22 @@ export async function dispenseOrder(actor: Actor, input: { orderId: string; quan
         throw new PharmacyRuleError("This order is not waiting to be dispensed.");
       }
       await tx.order.update({ where: { id: order.id }, data: { status: "COMPLETED" } });
-      const charge = await tx.charge.create({
-        data: {
-          fillId: order.pharmacyFill!.id,
-          amount,
-          itemCode: order.formularyDrug!.genericName,
-          description: `${order.formularyDrug!.genericName} ${order.formularyDrug!.strength} ${order.formularyDrug!.form} x ${quantity}`,
-        },
+      const posted = await postDrugCharge(tx, {
+        patientId: order.patientId,
+        encounterId: order.encounterId,
+        orderId: order.id,
+        fillId: order.pharmacyFill!.id,
+        formularyDrugId: order.formularyDrug!.id,
+        description: `${order.formularyDrug!.genericName} ${order.formularyDrug!.strength} ${order.formularyDrug!.form} x ${quantity}`,
+        quantity,
+        unitPrice: order.formularyDrug!.unitPrice,
       });
       if (doses.length > 0) {
         await tx.marDose.createMany({
           data: doses.map((scheduledAt) => ({ orderId: order.id, scheduledAt })),
         });
       }
-      return { charge, stockGroupId: issued.groupId };
+      return { charge: posted.charge, createdInvoice: posted.createdInvoice, stockGroupId: issued.groupId };
     });
     await logAction({
       userId: actor.id,
@@ -265,8 +267,22 @@ export async function dispenseOrder(actor: Actor, input: { orderId: string; quan
       action: "CREATE",
       entity: "Charge",
       entityId: saved.charge.id,
-      details: { orderId: order.id, patientId: order.patientId, amount },
+      details: {
+        patientId: order.patientId,
+        amount: saved.charge.amount,
+        serviceCode: saved.charge.serviceCode,
+        source: saved.charge.category,
+      },
     });
+    if (saved.createdInvoice) {
+      await logAction({
+        userId: actor.id,
+        action: "CREATE",
+        entity: "Invoice",
+        entityId: saved.createdInvoice.id,
+        details: { number: saved.createdInvoice.number },
+      });
+    }
     return { ok: true as const };
   } catch (error) {
     const known = ruled(error);

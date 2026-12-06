@@ -5,6 +5,7 @@ import { logAction } from "@/lib/audit";
 import { canAccessModule } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
+import { previewAdmissionBalance } from "../../billing/post";
 import { canDischarge, canTransfer } from "../access";
 import { transferAction } from "../actions";
 import { DischargeForm } from "../forms";
@@ -17,7 +18,7 @@ export default function AdmissionPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; warning?: string }>;
 }) {
   return (
     <Suspense fallback={<p className="p-6 text-sm text-slate-600">Loading…</p>}>
@@ -31,11 +32,13 @@ async function AdmissionRecord({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; warning?: string }>;
 }) {
   const user = await requireModule("admissions");
   const { id } = await params;
-  const error = (await searchParams).error;
+  const query = await searchParams;
+  const error = query.error;
+  const warning = query.warning;
   const admission = await prisma.admission.findUnique({
     where: { id },
     include: {
@@ -66,6 +69,10 @@ async function AdmissionRecord({
           include: { ward: { select: { name: true } } },
         })
       : [];
+  const unpaidBalance =
+    admission.status === "ADMITTED" && canDischarge(user.role) ? await previewAdmissionBalance(admission.id) : 0;
+  const unpaidWarning =
+    unpaidBalance > 0.009 ? `Unpaid balance ${unpaidBalance.toFixed(2)}. Discharge can continue.` : undefined;
 
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-10">
@@ -79,6 +86,7 @@ async function AdmissionRecord({
       </div>
       <AdmissionNav current="" />
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {warning ? <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">{warning}</p> : null}
       <section className="rounded-lg border border-blue-100 bg-white p-4 text-sm">
         <h2 className="mb-2 font-semibold text-blue-950">Admission</h2>
         <p>Diagnosis: {admission.diagnosis}</p>
@@ -153,7 +161,7 @@ async function AdmissionRecord({
         <section className="rounded-lg border border-blue-100 bg-white p-4">
           <h2 className="mb-3 font-semibold text-blue-950">Discharge summary</h2>
           <p className="mb-3 text-sm text-slate-600">The bed moves to cleaning. A nurse marks it available.</p>
-          <DischargeForm admissionId={admission.id} />
+          <DischargeForm admissionId={admission.id} warning={unpaidWarning} />
         </section>
       ) : null}
 
