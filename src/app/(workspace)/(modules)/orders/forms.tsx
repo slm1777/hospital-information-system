@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { OrderAlertDialog } from "../cdss/popup";
 import { placeOrderAction, type OrderFormState } from "./actions";
+import { medicationFrequencies } from "../pharmacy/schedule";
 import { medicationRoutes, orderPriorityLabels } from "./labels";
 import { orderPriorities } from "./schema";
 
@@ -69,9 +70,11 @@ export function RadiologyOrderForm({
 export function MedicationOrderForm({
   patientId,
   encounterId,
+  drugs,
 }: {
   patientId: string;
   encounterId: string;
+  drugs: { id: string; label: string }[];
 }) {
   const [state, action, pending] = useActionState(placeOrderAction, {});
   return (
@@ -79,7 +82,7 @@ export function MedicationOrderForm({
       <input type="hidden" name="type" value="MEDICATION" />
       <input type="hidden" name="patientId" value={patientId} />
       <input type="hidden" name="encounterId" value={encounterId} />
-      <Text label="Medication" name="medicationName" />
+      <Select label="Medicine" name="formularyDrugId" options={drugs} />
       <Text label="Dose" name="dose" />
       <label className="flex flex-col gap-1.5 text-sm">
         Route
@@ -91,7 +94,16 @@ export function MedicationOrderForm({
           ))}
         </select>
       </label>
-      <Text label="Frequency" name="frequency" />
+      <label className="flex flex-col gap-1.5 text-sm">
+        Frequency
+        <select className={fieldClassName} name="frequency" required defaultValue="Once daily">
+          {medicationFrequencies.map((frequency) => (
+            <option key={frequency} value={frequency}>
+              {frequency}
+            </option>
+          ))}
+        </select>
+      </label>
       <div className="sm:col-span-2">
         <Priority />
       </div>

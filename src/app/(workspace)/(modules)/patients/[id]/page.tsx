@@ -6,6 +6,7 @@ import { PatientOrders } from "../../orders/patient-list";
 import { PatientAppointments } from "../../appointments/patient-list";
 import { EmrChart } from "../../emr/chart";
 import { ReleasedLabResults } from "../../laboratory/results";
+import { PatientCharges } from "../../pharmacy/charges";
 import { DeliveredImagingReports } from "../../radiology/imaging";
 import { logAction } from "@/lib/audit";
 import { canAccessModule, canEditPatients } from "@/lib/permissions";
@@ -157,9 +158,7 @@ async function PatientProfile({
           <Item label="Registered" value={patient.createdAt.toISOString().slice(0, 10)} />
         </dl>
       ) : (
-        <p className="rounded-lg border border-blue-100 bg-white p-4 text-sm text-slate-600">
-          {tabs.find((item) => item.id === tab)?.label} records will be added in a later step.
-        </p>
+        <PatientCharges patientId={patient.id} viewerId={user.id} />
       )}
     </main>
   );

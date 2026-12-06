@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { logAction } from "@/lib/audit";
+import { canAccessModule } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
 import { canDischarge, canTransfer } from "../access";
@@ -83,10 +84,15 @@ async function AdmissionRecord({
         <p>Diagnosis: {admission.diagnosis}</p>
         <p>Admitted: {formatWhen(admission.admittedAt)}</p>
         {admission.dischargedAt ? <p>Discharged: {formatWhen(admission.dischargedAt)}</p> : null}
-        <p className="mt-2">
+        <p className="mt-2 flex flex-wrap gap-4">
           <Link href={`/patients/${admission.patient.id}/emr/encounters/${admission.encounterId}`} className="font-medium text-blue-800">
             Open inpatient encounter
           </Link>
+          {canAccessModule(user.role, "pharmacy") ? (
+            <Link href={`/pharmacy/mar/${admission.id}`} className="font-medium text-blue-800">
+              Medication record
+            </Link>
+          ) : null}
         </p>
       </section>
 

@@ -78,6 +78,10 @@ model User {
   signedReports       RadiologyReport[] @relation("ReportSigned")
   pacsUploads         PacsStudy[]       @relation("PacsUploaded")
   cdssOverrides       CdssOverride[]
+  pharmacyVerified    PharmacyFill[]    @relation("PharmacyVerified")
+  pharmacyDispensed   PharmacyFill[]    @relation("PharmacyDispensed")
+  pharmacyRejected    PharmacyFill[]    @relation("PharmacyRejected")
+  marDoses            MarDose[]
 }
 
 model AuditLog {
@@ -418,12 +422,16 @@ model Order {
   dose             String         @default("")
   route            String         @default("")
   frequency        String         @default("")
+  formularyDrugId  String?
+  formularyDrug    FormularyDrug? @relation(fields: [formularyDrugId], references: [id], onDelete: Restrict)
   orderedAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
   specimen         Specimen?
   labResult        LabResult?
   notifications    Notification[]
   radiologyStudy   RadiologyStudy?
+  pharmacyFill     PharmacyFill?
+  marDoses         MarDose[]
 
   @@index([patientId, orderedAt])
   @@index([encounterId, orderedAt])
@@ -731,4 +739,71 @@ model CdssOverride {
 
   @@index([patientId, createdAt])
   @@index([ruleId])
+}
+
+model FormularyDrug {
+  id          String         @id @default(cuid())
+  genericName String
+  brand       String
+  drugClass   String
+  form        String
+  strength    String
+  unitPrice   Float
+  stock       Int
+  orders      Order[]
+  fills       PharmacyFill[]
+
+  @@unique([genericName, brand, form, strength])
+}
+
+enum PharmacyStatus {
+  VERIFIED
+  DISPENSED
+  REJECTED
+}
+
+model PharmacyFill {
+  id            String         @id @default(cuid())
+  orderId       String         @unique
+  order         Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  drugId        String
+  drug          FormularyDrug  @relation(fields: [drugId], references: [id], onDelete: Restrict)
+  status        PharmacyStatus
+  quantity      Int?
+  verifiedById  String?
+  verifiedBy    User?          @relation("PharmacyVerified", fields: [verifiedById], references: [id], onDelete: Restrict)
+  verifiedAt    DateTime?
+  dispensedById String?
+  dispensedBy   User?          @relation("PharmacyDispensed", fields: [dispensedById], references: [id], onDelete: Restrict)
+  dispensedAt   DateTime?
+  rejectedById  String?
+  rejectedBy    User?          @relation("PharmacyRejected", fields: [rejectedById], references: [id], onDelete: Restrict)
+  rejectedAt    DateTime?
+  rejectReason  String         @default("")
+  charge        Charge?
+
+  @@index([status])
+}
+
+model Charge {
+  id          String       @id @default(cuid())
+  fillId      String       @unique
+  fill        PharmacyFill @relation(fields: [fillId], references: [id], onDelete: Cascade)
+  amount      Float
+  itemCode    String
+  description String
+  createdAt   DateTime     @default(now())
+}
+
+model MarDose {
+  id          String    @id @default(cuid())
+  orderId     String
+  order       Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  scheduledAt DateTime
+  givenAt     DateTime?
+  givenById   String?
+  givenBy     User?     @relation(fields: [givenById], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, scheduledAt])
+  @@index([scheduledAt])
 }

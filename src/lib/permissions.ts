@@ -86,7 +86,7 @@ export const modulePermissions: Record<AppModule, readonly AppRole[]> = {
   radiology: ["ADMIN", "DOCTOR", "RADIOLOGIST"],
   pacs: ["ADMIN", "DOCTOR", "RADIOLOGIST"],
   cdss: ["ADMIN", "DOCTOR", "NURSE"],
-  pharmacy: ["ADMIN", "DOCTOR", "PHARMACIST"],
+  pharmacy: ["ADMIN", "DOCTOR", "PHARMACIST", "NURSE"],
   billing: ["ADMIN", "ACCOUNTANT"],
   inventory: ["ADMIN", "INVENTORY_MANAGER"],
   hr: ["ADMIN", "HR_OFFICER"],

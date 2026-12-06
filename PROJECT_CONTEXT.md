@@ -52,6 +52,7 @@ src/app/(workspace)/(modules)/laboratory/  Lab worklist, specimens, results, ver
 src/app/(workspace)/(modules)/radiology/  Status board, modality schedule, structured report, and signed PDF
 src/app/(workspace)/(modules)/pacs/  Local image archive, DICOM check, and the Cornerstone viewer
 src/app/(workspace)/(modules)/cdss/  Rule list, order-time alerts, and chart reminders
+src/app/(workspace)/(modules)/pharmacy/  Formulary, pharmacist worklist, dispensing, charges, and the medication administration record
 src/lib/cdss/          Rule engine: conditions, early warning score, dose limits, and drug tables
 src/app/login/             Sign-in page
 src/app/access-denied/     Shown when a role cannot open a page
@@ -82,7 +83,7 @@ The signed-in shell groups navigation into Medical and Administrative. The hospi
 | Radiology (RIS) | Medical | `/radiology` | Status board, scheduling, structured report, and signed PDF |
 | PACS | Medical | `/pacs` | Local archive, DICOM check, and image viewer |
 | CDSS | Medical | `/cdss` | Rule list, alerts, reminders, and guideline cards |
-| Pharmacy | Medical | `/pharmacy` | Coming soon |
+| Pharmacy | Medical | `/pharmacy` | Formulary, verification, dispensing, and the inpatient medication record |
 | Billing and accounting | Administrative | `/billing` | Coming soon |
 | Inventory and supply chain | Administrative | `/inventory` | Coming soon |
 | HR | Administrative | `/hr` | Coming soon |
@@ -111,7 +112,7 @@ The sidebar and home table show only rows this map allows.
 | Radiology | DOCTOR, RADIOLOGIST |
 | PACS | DOCTOR, RADIOLOGIST |
 | CDSS | DOCTOR, NURSE |
-| Pharmacy | DOCTOR, PHARMACIST |
+| Pharmacy | DOCTOR, PHARMACIST, NURSE |
 | Billing | ACCOUNTANT |
 | Inventory | INVENTORY_MANAGER |
 | HR | HR_OFFICER |
@@ -131,7 +132,7 @@ Pages and route handlers check the same map again. The proxy does not query the 
 
 Implemented in `prisma/schema.prisma`.
 
-Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`, `20261205233739_radiology`, `20261205234716_pacs`, `20261206000654_cdss`.
+Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`, `20261205233739_radiology`, `20261205234716_pacs`, `20261206000654_cdss`, `20261206002708_pharmacy`.
 
 ### Department
 
@@ -318,7 +319,7 @@ Catalog of orderable tests. `code` is unique. `price` is the catalog amount the 
 
 ### Order
 
-The request a doctor places on an encounter. Collecting a lab specimen moves a lab order to In progress, and releasing the result moves it to Completed. Scheduling a radiology exam moves that order to In progress, and signing the report moves it to Completed. Pharmacy still leaves its orders at Ordered.
+The request a doctor places on an encounter. Collecting a lab specimen moves a lab order to In progress, and releasing the result moves it to Completed. Scheduling a radiology exam moves that order to In progress, and signing the report moves it to Completed. A pharmacist verifying a medication order moves it to In progress. Dispensing moves it to Completed. Rejecting it cancels it.
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -332,7 +333,8 @@ The request a doctor places on an encounter. Collecting a lab specimen moves a l
 | clinicalNotes | String | Optional. Not copied into the audit log |
 | labTestId | String, optional | Set for a lab order |
 | radiologyExamId | String, optional | Set for a radiology order |
-| medicationName, dose, route, frequency | String | Set for a medication order. There is no medication catalog yet |
+| medicationName, dose, route, frequency | String | Set for a medication order. The name is the formulary generic name. Frequency is one of the administration schedule values |
+| formularyDrugId | String, optional | The formulary row for a medication order |
 | orderedAt, updatedAt | DateTime | |
 
 ### Specimen
@@ -377,7 +379,23 @@ One row per rule id from `src/lib/cdss`. `enabled` is the admin switch. A missin
 
 ### CdssOverride
 
-The reason a doctor gave to place an order after a warning or critical alert. `ruleId`, `patientId`, `userId`, optional `orderId`, `severity`, and `reason`. The reason stays on this row and is not copied into the audit log.
+The reason a doctor or a pharmacist gave after a warning or critical alert. `ruleId`, `patientId`, `userId`, optional `orderId`, `severity`, and `reason`. The reason stays on this row and is not copied into the audit log. Verification runs the same checks again and stores its own override.
+
+### FormularyDrug
+
+The drug catalog. `genericName`, `brand`, `drugClass`, `form`, `strength`, and `unitPrice` describe the product. `stock` is the quantity on hand. The same generic name, brand, form, and strength cannot be stored twice. The seed loads 16 medicines. Running the seed again refreshes the class and the unit price and leaves the stock count as it is. Inventory will take over this count later.
+
+### PharmacyFill
+
+One row per medication order once a pharmacist verifies or rejects it. `status` is `VERIFIED`, `DISPENSED`, or `REJECTED`. `quantity` is set when the order is dispensed. `verifiedById` and `verifiedAt` record verification. `dispensedById` and `dispensedAt` record dispensing. `rejectedById`, `rejectedAt`, and `rejectReason` record a rejection. The reason stays on this row and is not copied into the audit log. A rejection before verification has no verifier.
+
+### Charge
+
+One charge per dispensed fill. `amount` is the unit price times the quantity, rounded to cents. `itemCode` is the generic name. `description` names the product and the quantity. The charge hangs off the fill, so deleting the patient removes the order, the fill, and the charge together. The billing and accounting module is still coming soon.
+
+### MarDose
+
+One scheduled administration for an inpatient medication order. Doses are created when the pharmacist dispenses, for the next 24 hours of the chosen frequency. `scheduledAt` is that time. `givenAt` and `givenById` stay empty until a nurse records the dose. The same order cannot have two doses at the same scheduled time. A dose more than 60 minutes past its scheduled time, and not yet recorded, is missed. A nurse can still record it late.
 
 ### BloodGroup
 
@@ -415,7 +433,7 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - Patients is the Master Patient Index. List search matches MRN, name, national ID, and phone, ten rows per page. Opening the list writes a `VIEW` audit row with `entityId` `list` and does not store the search text. Opening a profile writes a `VIEW` row for that patient id. Register writes `CREATE` with the MRN. Edit writes `UPDATE` with the names of changed fields, not the national ID value.
 - A new or edited patient warns when the national ID already exists, or when the same name and date of birth already exist. The user can open the existing chart or confirm and save anyway.
 - Only `RECEPTIONIST`, `NURSE`, `DOCTOR`, and `ADMIN` can register or edit. `LAB_TECH`, `RADIOLOGIST`, and `PHARMACIST` can search and open a profile. Billing, HR, and inventory cannot open Patients.
-- The patient profile tabs are Overview, EMR, Appointments, Admissions, Orders, Results, Imaging, and Billing. Overview, EMR, Appointments, Admissions, Orders, Results, and Imaging have data. Billing stays empty until that module is built.
+- The patient profile tabs are Overview, EMR, Appointments, Admissions, Orders, Results, Imaging, and Billing. Overview, EMR, Appointments, Admissions, Orders, Results, and Imaging have data. The Billing tab lists charges created when pharmacy dispenses a medication. The billing and accounting module at `/billing` is still coming soon.
 - The EMR is the chart on the patient profile EMR tab. `/emr` searches by MRN or name and opens that tab. Every chart screen shows a summary header: name, age, sex, MRN, allergies in red, and active problems.
 - A doctor writes the clinical note, assessment, plan, and ICD-10 diagnoses. A nurse writes vital signs, including the calculated BMI. Doctor, nurse, and admin can open encounters and maintain medications, allergies, immunizations, history, and the problem list. Other roles that can open the patient profile see a short message on the EMR tab.
 - Opening a chart writes a `VIEW` audit row for `EmrChart`. Opening an encounter writes `VIEW` for `Encounter`. Creates and edits write `CREATE` or `UPDATE` with field names, status, or the ICD-10 code. The audit row does not store the note text. Removing an entry is an `UPDATE` with `change: "removed"`.
@@ -431,8 +449,8 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - Admit chooses a patient, an admitting doctor, a diagnosis, and an available bed. That opens an `INPATIENT` encounter for the calendar date and keeps the diagnosis on the admission. A second open admission for the same patient is rejected, and so is a bed that is not available. Transfer moves the patient to another available bed, keeps every stay, and sends the vacated bed to cleaning. Discharge stores the summary and sends the current bed to cleaning. A nurse, or an admin, marks a cleaning or maintenance bed available. A nurse or admin can also place an available bed in maintenance.
 - The patient profile Admissions tab lists that patient’s stays for roles that can open Admissions. Other roles that can open the profile see a short message.
 - Admitting writes `CREATE` on `Admission` with the patient id, doctor id, and bed id, and `CREATE` on `Encounter` with the admission id and patient id. Transfer and discharge write `UPDATE` with bed ids or the status. A bed status change writes `UPDATE` on `Bed`. Opening the census, the board, an admission, or the profile tab writes `VIEW`. Those rows do not store the diagnosis or the discharge summary.
-- Orders are placed from an encounter by a doctor or an admin. A nurse can read them. The encounter shows lab, radiology, and medication forms, and the reference range for the patient's sex and age group when the catalog has one. `/orders` lists recent orders. The patient profile Orders tab lists every order and its status for roles that can open Orders. Other roles that can open the profile see a short message. A doctor or admin can cancel an order that is still Ordered.
-- Placing an order calls `prepareOrderCharge()` in the orders module. That function is the billing hook: it returns the order id, patient id, encounter id, catalog amount, and item code, and does not write a charge yet. Medication amount stays empty until pharmacy prices the order. The `CREATE` audit row stores the type, priority, patient id, encounter id, and catalog id. It does not store the clinical notes. Cancelling writes `UPDATE` with the status. Opening the order list, the encounter orders, or the profile tab writes `VIEW`.
+- Orders are placed from an encounter by a doctor or an admin. A nurse can read them. The encounter shows lab, radiology, and medication forms, and the reference range for the patient's sex and age group when the catalog has one. A medication order chooses a formulary drug and a frequency from the administration schedule. `/orders` lists recent orders. The patient profile Orders tab lists every order and its status for roles that can open Orders. Other roles that can open the profile see a short message. A doctor or admin can cancel an order that is still Ordered.
+- Placing an order calls `prepareOrderCharge()` in the orders module. That function is the billing hook for lab and radiology: it returns the order id, patient id, encounter id, catalog amount, and item code, and does not write a charge. A medication charge is written by pharmacy when the order is dispensed. The `CREATE` audit row stores the type, priority, patient id, encounter id, and catalog id or formulary drug id. It does not store the clinical notes. Cancelling writes `UPDATE` with the status. Opening the order list, the encounter orders, or the profile tab writes `VIEW`.
 - The laboratory worklist at `/laboratory` lists lab orders, with STAT before urgent and routine. Filters are status and priority. A laboratory technician collects the specimen, which assigns the next accession number, stores the collection time and collector, and moves the order to In progress. The label page shows a Code 39 barcode of that accession and can be printed. Only a laboratory technician enters the result. The flag uses the reference range for the patient's sex and age group: inside the range is normal, outside it is high or low, and more than one full range-width beyond either end is critical. An unknown sex uses the wider of the female and male limits for that age group. The technician comment is stored on the result and is not copied into the audit log or the notification.
 - A pathologist verifies the result, and that person must be different from the user who entered it. Verification sets the release time, stores the turnaround in minutes, and marks the order completed. A critical flag notifies the ordering doctor. Opening the alert list marks those rows read. Doctors can open the worklist and the alerts. They do not enter or verify results. Admin does not enter or verify results either.
 - Collecting a specimen writes `CREATE` on `Specimen` with the order id and accession number. Saving a result writes `CREATE` or `UPDATE` on `LabResult` with the order id and flag. Verification writes `UPDATE` with the released status, flag, and turnaround. A critical notification writes `CREATE` on `Notification` with the order id and the doctor's user id. Opening the worklist or the alert list writes `VIEW`. Opening released results writes `VIEW` on `LabResult` with `scope: "released"`.
@@ -444,5 +462,10 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - Ordering a drug checks three rules. Drug allergy matches the allergen, the same drug class, and the related penicillin and cephalosporin classes. Drug interaction uses the seeded table of 15 pairs and can raise that hit to critical. Dose range checks paracetamol, ibuprofen, amoxicillin, and morphine. A child uses a mg/kg limit and needs a recorded weight. A released critical lab result, and an early warning score above the threshold, also appear before the order is saved.
 - The adult early warning score alerts at 5 and is critical at 7. The pediatric score alerts at 3 and is critical at 5. At least two vital signs are required. Saving vital signs above the threshold opens a notice and keeps the card on the encounter. Opening the chart shows overdue vaccines by age, follow-up labs that were not ordered, critical results, and the early warning card. Asthma (`J45`), pneumonia (`J18`), and diabetes (`E10`, `E11`) show a short guideline card on the encounter.
 - A warning or critical alert at the moment of ordering opens a popup. The order is saved only after a reason for each alert. The reason is stored on `CdssOverride`. The audit row is `CREATE` on `CdssOverride` with the rule id, patient id, order id, and severity. It does not include the reason text or the national ID. Turning a rule off writes `UPDATE` on `CdssRule` with `enabled`. Opening the rule list writes `VIEW` on `CdssRule`. A chart or encounter that has alerts writes `VIEW` on `CdssAlert` with the rule ids. Releasing a critical result, and saving vital signs above the threshold, write `CREATE` on `CdssAlert`.
+- Pharmacy lives at `/pharmacy`. The formulary lists generic name, brand, class, form, strength, unit price, and stock. The worklist shows medication orders that are still Ordered or In progress, with STAT first. A recent list shows the last dispensed and rejected orders.
+- Only a pharmacist verifies, dispenses, or rejects. Verification runs the decision-support checks again. A blocking alert needs a new reason, even when the doctor already gave one at order time. Verification moves the order to In progress. Dispensing is allowed only after verification. The quantity is a whole number from 1 to 1000. Stock is reduced only when the formulary row still has at least that quantity. The order is then completed, and a charge is created from the unit price times the quantity. An inpatient order also gets administration times for the next 24 hours. A pharmacist can reject an order that has not been dispensed, and the reason is stored on the fill.
+- The medication administration record at `/pharmacy/mar` lists admitted patients who have a dispensed medication. A nurse records each dose with the time it was given. A dose more than 60 minutes late, and not yet recorded, is shown as missed. The admission page links to that record for roles that can open Pharmacy.
+- A pharmacist, doctor, nurse, or admin can open the worklist, the formulary, and the administration record. A nurse does not verify, dispense, or reject. A doctor does not either. Accountants cannot open Pharmacy.
+- Verifying or rejecting writes `CREATE` or `UPDATE` on `PharmacyFill` with the order id, patient id, and status. The rejection reason stays off the audit row. Dispensing also writes `UPDATE` on `FormularyDrug` with the remaining stock and the quantity, and `CREATE` on `Charge` with the amount, order id, and patient id. Opening the worklist writes `VIEW` on `PharmacyFill`. Opening the formulary writes `VIEW` on `FormularyDrug`. Opening the administration list or one admission writes `VIEW` on `MarDose`. Recording a dose writes `UPDATE` on `MarDose` with `change: "given"`. Opening the patient Billing tab writes `VIEW` on `Charge` with `scope: "patient"`. Those rows do not store the national ID.
 - Reports is an administrative summary for finance, HR, and inventory. Clinical roles do not see it.
-- Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, Admissions, Orders, Laboratory, Radiology, PACS, CDSS, and Admin still render “Coming soon”.
+- Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, Admissions, Orders, Laboratory, Radiology, PACS, CDSS, Pharmacy, and Admin still render “Coming soon”.

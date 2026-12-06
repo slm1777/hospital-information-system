@@ -3,6 +3,7 @@ import { blocksOrder, orderTriggers } from "@/lib/cdss/engine";
 import { evaluatePatient } from "@/lib/cdss/facts";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { isMedicationFrequency } from "../pharmacy/schedule";
 import { canPlaceOrder } from "./access";
 import { prepareOrderCharge } from "./billing";
 import type { OrderPriorityName, OrderTypeName } from "./labels";
@@ -32,6 +33,7 @@ export async function placeOrder(
     dose: string;
     route: string;
     frequency: string;
+    formularyDrugId: string;
     overrides?: { key: string; reason: string }[];
   },
 ) {
@@ -64,6 +66,7 @@ export async function placeOrder(
 
   let labTestId: string | null = null;
   let radiologyExamId: string | null = null;
+  let formularyDrugId: string | null = null;
   let medicationName = "";
   let dose = "";
   let route = "";
@@ -88,15 +91,23 @@ export async function placeOrder(
     amount = exam.price;
     itemCode = `${exam.modality}:${exam.name}`;
   } else {
-    const medication = medicationFields.safeParse(input);
+    const drug = await prisma.formularyDrug.findUnique({ where: { id: input.formularyDrugId } });
+    if (!drug) {
+      return { error: "Choose a medicine from the formulary." };
+    }
+    if (!isMedicationFrequency(input.frequency)) {
+      return { error: "Choose a frequency." };
+    }
+    const medication = medicationFields.safeParse({ ...input, medicationName: drug.genericName });
     if (!medication.success) {
       return { error: firstIssue(medication.error) };
     }
-    medicationName = medication.data.medicationName;
+    formularyDrugId = drug.id;
+    medicationName = drug.genericName;
     dose = medication.data.dose;
     route = medication.data.route;
     frequency = medication.data.frequency;
-    itemCode = "MEDICATION";
+    itemCode = drug.genericName;
   }
 
   const alerts = await evaluatePatient(encounter.patientId, orderTriggers(input.type), {
@@ -135,6 +146,7 @@ export async function placeOrder(
         dose,
         route,
         frequency,
+        formularyDrugId,
       },
     });
     const overrides = [];
@@ -177,7 +189,7 @@ export async function placeOrder(
       priority: order.priority,
       ...(labTestId ? { labTestId } : {}),
       ...(radiologyExamId ? { radiologyExamId } : {}),
-      ...(input.type === "MEDICATION" ? { medication: true } : {}),
+      ...(formularyDrugId ? { formularyDrugId } : {}),
     },
   });
   for (const override of saved.overrides) {

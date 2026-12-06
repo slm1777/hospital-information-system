@@ -43,6 +43,7 @@ export async function placeOrderAction(
     dose: String(formData.get("dose") ?? ""),
     route: String(formData.get("route") ?? ""),
     frequency: String(formData.get("frequency") ?? ""),
+    formularyDrugId: String(formData.get("formularyDrugId") ?? ""),
     overrides: readOverrides(formData),
   });
   if ("alerts" in result) {

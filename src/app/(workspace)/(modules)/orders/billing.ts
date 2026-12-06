@@ -8,7 +8,7 @@ export type OrderChargeIntent = {
 };
 
 export function prepareOrderCharge(input: Omit<OrderChargeIntent, "pending">): OrderChargeIntent {
-  // TODO: Billing — create a charge for this order when the Billing module exists.
-  // Lab and radiology use the catalog price. A medication amount stays empty until pharmacy prices the order.
+  // TODO: Billing — lab and radiology charges are still created when that module is built.
+  // A medication charge is written by pharmacy when the order is dispensed.
   return { pending: true, ...input };
 }

@@ -36,7 +36,7 @@ export async function EncounterOrders({
   }
 
   const ageGroup = ageGroupFor(dateOfBirth);
-  const [orders, tests, exams] = await Promise.all([
+  const [orders, tests, exams, drugs] = await Promise.all([
     prisma.order.findMany({
       where: { encounterId },
       orderBy: { orderedAt: "desc" },
@@ -51,6 +51,7 @@ export async function EncounterOrders({
       include: { ranges: { where: { ageGroup, ...(sex === "UNKNOWN" ? {} : { sex }) } } },
     }),
     prisma.radiologyExam.findMany({ orderBy: [{ modality: "asc" }, { name: "asc" }] }),
+    prisma.formularyDrug.findMany({ orderBy: [{ genericName: "asc" }, { strength: "asc" }] }),
   ]);
   await logAction({
     userId: viewerId,
@@ -118,7 +119,14 @@ export async function EncounterOrders({
           </div>
           <div>
             <h3 className="mb-2 font-semibold text-blue-950">Medication</h3>
-            <MedicationOrderForm patientId={patientId} encounterId={encounterId} />
+            <MedicationOrderForm
+              patientId={patientId}
+              encounterId={encounterId}
+              drugs={drugs.map((drug) => ({
+                id: drug.id,
+                label: `${drug.genericName} (${drug.brand}) ${drug.strength} ${drug.form} · ${formatPrice(drug.unitPrice)}`,
+              }))}
+            />
           </div>
         </div>
       ) : null}
