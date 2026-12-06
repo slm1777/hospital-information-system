@@ -55,6 +55,8 @@ src/app/(workspace)/(modules)/cdss/  Rule list, order-time alerts, and chart rem
 src/app/(workspace)/(modules)/pharmacy/  Formulary, pharmacist worklist, dispensing, and the medication administration record
 src/app/(workspace)/(modules)/inventory/  Item master, stores, batches, purchase orders, alerts, and the equipment register
 src/app/(workspace)/(modules)/billing/  Price list, invoices, payments, claims, accounting reports, and the patient Billing tab
+src/app/(workspace)/(modules)/hr/  Staff records, roster, attendance, leave, payroll, recruitment, and training
+src/app/(workspace)/me/  Each employee’s own payslips and leave
 src/lib/cdss/          Rule engine: conditions, early warning score, dose limits, and drug tables
 src/app/login/             Sign-in page
 src/app/access-denied/     Shown when a role cannot open a page
@@ -88,7 +90,7 @@ The signed-in shell groups navigation into Medical and Administrative. The hospi
 | Pharmacy | Medical | `/pharmacy` | Formulary, verification, dispensing, and the inpatient medication record |
 | Billing and accounting | Administrative | `/billing` | Price list, invoices, payments, claims, and accounting reports |
 | Inventory and supply chain | Administrative | `/inventory` | Items, stores, batches, purchase orders, alerts, and equipment |
-| HR | Administrative | `/hr` | Coming soon |
+| HR | Administrative | `/hr` | Staff records, roster, attendance, leave, payroll, recruitment, and training |
 | Reports | Administrative | `/reports` | Coming soon |
 | Admin | Administrative | `/admin` | User administration is available |
 
@@ -134,7 +136,7 @@ Pages and route handlers check the same map again. The proxy does not query the 
 
 Implemented in `prisma/schema.prisma`.
 
-Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`, `20261205233739_radiology`, `20261205234716_pacs`, `20261206000654_cdss`, `20261206002708_pharmacy`, `20261206205500_inventory`, `20261206213000_billing`.
+Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`, `20261205233739_radiology`, `20261205234716_pacs`, `20261206000654_cdss`, `20261206002708_pharmacy`, `20261206205500_inventory`, `20261206213000_billing`, `20261206220000_hr`.
 
 ### Department
 
@@ -143,6 +145,7 @@ Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, 
 | id | String | cuid |
 | name | String | Unique |
 | type | DepartmentType | `CLINICAL` or `NON_CLINICAL` |
+| headUserId | String | Optional, unique. The department head. Removing the user clears it |
 
 ### User
 
@@ -155,6 +158,8 @@ Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, 
 | role | Role | See enum below |
 | departmentId | String | Required. One department per user |
 | active | Boolean | Default `true`. Inactive users cannot sign in |
+
+A user may head one department. A user may also have one employee record when they have system access.
 
 ### Role
 
@@ -443,6 +448,34 @@ One posted service. `patientId` is stored as text and is not a relation to Patie
 
 One claim per invoice. `status` is `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED`, or `PAID`. `rejectionReason` is stored when the claim is rejected and is not copied into the audit log. `insurerAmount` and `patientShare` are saved when the claim is submitted.
 
+### Employee
+
+`staffNumber` is `EMP-000001` and counting. `userId` is optional and unique: it links the record to a system account and is cleared if that user is removed. `jobTitle`, `departmentId`, `hireDate`, and `contractType` (`PERMANENT`, `FIXED_TERM`, or `LOCUM`) describe the post. `qualifications` is free text. `licenseNumber` and `licenseExpiry` are required when the linked role is doctor or nurse, or when the job title says doctor or nurse. `basicSalary` and `allowances` are the pay inputs. `active` defaults to true. A payslip blocks deleting the employee until that payslip is gone.
+
+### Shift
+
+One slot for one employee on one date. `slot` is `MORNING`, `EVENING`, or `NIGHT`. The same person can hold two different slots on the same day. The weekly roster highlights that as scheduled twice. The same person cannot be stored twice in the same slot on the same day.
+
+### AttendanceDay
+
+One row per employee per date. `status` is `PRESENT`, `ABSENT`, or `LATE`. `overtimeHours` is from 0 to 12.
+
+### LeaveRequest
+
+`type` is `ANNUAL`, `SICK`, or `EMERGENCY`. `status` is `PENDING`, `APPROVED`, or `REJECTED`. `days` is the inclusive count, at most 60. `reason` is 3 to 500 characters and stays on this row. Pending and approved requests cannot overlap for the same employee. `decidedById` is the department head or an admin.
+
+### PayrollRun and Payslip
+
+One run per year and month. It is kept after it is created. Each payslip stores `basicSalary`, `allowances`, `overtime`, `deductions`, `unpaidLeave`, and `net` for one active employee. Overtime pay is the month’s overtime hours times basic salary divided by 160, times 1.5. Unpaid leave is approved emergency days that fall in that month times basic salary divided by 30. Annual and sick leave stay paid. Deductions are entered on the run. Net is basic plus allowances plus overtime, minus deductions and unpaid leave, rounded to cents.
+
+### JobPosting and Applicant
+
+A posting belongs to one department. `status` starts as `OPEN`. `description` stays on the posting. An applicant email is unique on that posting. `stage` is `APPLIED`, `INTERVIEW`, `HIRED`, or `REJECTED`. Hiring is the only way to reach `HIRED`. It creates an employee from the applicant name, the posting title and department, and the contract and salary entered on the form. It does not create a user or a password.
+
+### Course and TrainingRecord
+
+`name` is unique. `mandatory` marks a course such as CPR/BLS. A training row stores `attendedOn`, `certificate`, and an optional `expiresOn`. A mandatory course needs an expiry date. The HR home page lists licenses and mandatory certificates that expire within 30 days, and doctors or nurses who have no record of a mandatory course.
+
 ### MarDose
 
 One scheduled administration for an inpatient medication order. Doses are created when the pharmacist dispenses, for the next 24 hours of the chosen frequency. `scheduledAt` is that time. `givenAt` and `givenById` stay empty until a nurse records the dose. The same order cannot have two doses at the same scheduled time. A dose more than 60 minutes past its scheduled time, and not yet recorded, is missed. A nurse can still record it late.
@@ -479,7 +512,7 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - Audit actions are `CREATE`, `UPDATE`, `VIEW`, `LOGIN`, and `LOGIN_FAILED`. Modules must use `logAction` for sensitive reads as well as writes.
 - Ids are cuids so they can be created in application code without a database round trip.
 - Next.js 16 calls the old middleware file `src/proxy.ts`. It only performs the optimistic role check.
-- The signed-in shell is a white and blue layout. The sidebar is grouped into Medical and Administrative. The top bar shows Teaching Hospital, the current user and role, a patient search box, unread critical-result alerts, unread signed-report alerts, and logout. The search box submits to `/patients?q=` for roles that can open Patients. It is disabled for the other roles. Each alert link appears only when that user has an unread alert of that kind.
+- The signed-in shell is a white and blue layout. The sidebar is grouped into Medical and Administrative. The top bar shows Teaching Hospital, a My record link, the current user and role, a patient search box, unread critical-result alerts, unread signed-report alerts, and logout. The search box submits to `/patients?q=` for roles that can open Patients. It is disabled for the other roles. Each alert link appears only when that user has an unread alert of that kind.
 - Patients is the Master Patient Index. List search matches MRN, name, national ID, and phone, ten rows per page. Opening the list writes a `VIEW` audit row with `entityId` `list` and does not store the search text. Opening a profile writes a `VIEW` row for that patient id. Register writes `CREATE` with the MRN. Edit writes `UPDATE` with the names of changed fields, not the national ID value.
 - A new or edited patient warns when the national ID already exists, or when the same name and date of birth already exist. The user can open the existing chart or confirm and save anyway.
 - Only `RECEPTIONIST`, `NURSE`, `DOCTOR`, and `ADMIN` can register or edit. `LAB_TECH`, `RADIOLOGIST`, and `PHARMACIST` can search and open a profile. Billing, HR, and inventory cannot open Patients.
@@ -524,5 +557,8 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - Billing lives at `/billing`. Only an accountant or an admin can open it. The price list is edited there. An invoice shows its lines, discount, tax, total, insurer share, patient share, payments, and balance. Discount cannot exceed the subtotal. Tax is a percent from 0 to 100 and starts at 0. The insurer share is the total after discount and tax, multiplied by the payer’s coverage percent. The patient share is the rest. Payments and refunds apply to the patient share. A payment cannot exceed the balance, and a refund cannot exceed the net amount paid. Procedures are added by the accountant; there is no procedure order. Discount, tax, payer, and new lines stay fixed once a claim leaves draft. The invoice opens as a PDF with the Teaching Hospital header, the patient name, and the MRN. The PDF does not include the national ID.
 - A claim starts as Draft and is submitted, then approved or rejected. An approved claim can be marked paid. Rejection needs a reason of 3 to 500 characters. That reason stays on the claim. The audit row stores only the status. The billing page shows today’s cash by method, revenue by department and by service for charges posted today, outstanding patient balances, and claim counts. Open claims are the ones still Draft, Submitted, or Approved.
 - Saving a price writes `UPDATE` on `ServicePrice` with the amount. Creating an invoice writes `CREATE` with the invoice number. Changing discount, tax, or payer writes `UPDATE` on `Invoice`. A receipt writes `CREATE` on `Payment` with the amount, method, and kind. A claim writes `CREATE` or `UPDATE` on `InsuranceClaim` with the status. Opening the reports, the invoice list, an invoice, or the PDF writes `VIEW`. Opening the price list writes `VIEW` on `ServicePrice`. Opening the payer list writes `VIEW` on `Payer`. Those rows do not store a rejection reason, a receipt note, or a national ID.
-- Reports at `/reports` stays an administrative summary for later. Clinical roles do not see it. HR is still coming soon.
-- Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, Admissions, Orders, Laboratory, Radiology, PACS, CDSS, Pharmacy, Inventory, Billing, and Admin still render “Coming soon”.
+- HR lives at `/hr` for an HR officer or an admin. Staff, the weekly roster, attendance, every leave request, payroll, job postings, and training are on that module. Each signed-in user opens `/me` for their own payslips and leave requests. A department head also sees pending leave for their department there and can approve or reject it. An admin can decide any request. Nobody decides their own leave. The HR officer can file leave for someone else and can see every request. Approve and reject stay with the department head or an admin.
+- The roster is one department and one week, Monday through Sunday, in morning, evening, and night slots. A person on two slots the same day is flagged and the shifts are kept. Attendance supplies the overtime hours used by payroll. A monthly run uses basic salary plus allowances plus overtime, minus the deductions entered for that run and minus unpaid emergency leave. The run page totals net pay by department. Each payslip opens as a PDF with the Teaching Hospital header, the employee name, staff number, department, job title, and the pay lines. The PDF does not include a license number.
+- Recruitment stores an open posting, applicants, and the interview stage. Hiring creates the employee record and does not create a login. Training stores courses, attendance, and certificates. The HR home page warns when a license or a mandatory certificate expires within 30 days, and when a doctor or nurse has no record of a mandatory course such as CPR/BLS. Creating or editing an employee writes `CREATE` or `UPDATE` with the staff number and department. The audit row does not store the license number, qualifications, or salary. Leave writes `CREATE` with the type and the day count, and `UPDATE` with the decision. The reason stays off the audit row. A payroll run writes `CREATE` with the year and month. A payslip PDF writes `VIEW`. Running the seed again does not overwrite salary, allowances, a license, or training that already exists.
+- Reports at `/reports` stays an administrative summary for later. Clinical roles do not see it.
+- Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, Admissions, Orders, Laboratory, Radiology, PACS, CDSS, Pharmacy, Inventory, Billing, HR, and Admin still render “Coming soon”.

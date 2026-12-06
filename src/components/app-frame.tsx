@@ -109,6 +109,9 @@ export function AppFrame({
             />
           </form>
           {alerts}
+          <Link href="/me" className="shrink-0 text-sm font-medium text-blue-800">
+            My record
+          </Link>
           <div className="min-w-0 text-right">
             <p className="truncate text-sm font-medium">{userName}</p>
             <p className="truncate text-xs text-slate-500">{roleLabel}</p>

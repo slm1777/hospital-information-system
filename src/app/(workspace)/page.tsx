@@ -57,7 +57,8 @@ async function Home() {
                     item.module === "cdss" ||
                     item.module === "pharmacy" ||
                     item.module === "inventory" ||
-                    item.module === "billing"
+                    item.module === "billing" ||
+                    item.module === "hr"
                       ? "Available"
                       : "Coming soon"}
                   </td>

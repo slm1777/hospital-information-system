@@ -53,6 +53,11 @@ model Department {
   appointments Appointment[]
   wards        Ward[]
   stockMoves   StockMovement[]
+  headUserId   String?          @unique
+  head         User?            @relation("DepartmentHead", fields: [headUserId], references: [id], onDelete: SetNull)
+  employees    Employee[]
+  shifts       Shift[]
+  jobPostings  JobPosting[]
 }
 
 model User {
@@ -86,6 +91,10 @@ model User {
   stockMovements      StockMovement[]
   purchaseOrders      PurchaseOrder[]
   payments            Payment[]
+  headedDepartment    Department?    @relation("DepartmentHead")
+  employee            Employee?
+  payrollRuns         PayrollRun[]
+  leaveDecisions      LeaveRequest[]
 }
 
 model AuditLog {
@@ -1064,4 +1073,153 @@ model Equipment {
   createdAt       DateTime        @default(now())
 
   @@index([maintenanceDue])
+}
+
+model Employee {
+  id             String           @id @default(cuid())
+  staffNumber    String           @unique
+  userId         String?          @unique
+  user           User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  fullName       String
+  jobTitle       String
+  departmentId   String
+  department     Department       @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  hireDate       DateTime
+  contractType   String
+  qualifications String           @default("")
+  licenseNumber  String           @default("")
+  licenseExpiry  DateTime?
+  basicSalary    Float
+  allowances     Float            @default(0)
+  active         Boolean          @default(true)
+  createdAt      DateTime         @default(now())
+  shifts         Shift[]
+  attendance     AttendanceDay[]
+  leaveRequests  LeaveRequest[]
+  payslips       Payslip[]
+  training       TrainingRecord[]
+  hiredFrom      Applicant?
+
+  @@index([departmentId])
+  @@index([licenseExpiry])
+}
+
+model Shift {
+  id           String     @id @default(cuid())
+  employeeId   String
+  employee     Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  date         DateTime
+  slot         String
+
+  @@unique([employeeId, date, slot])
+  @@index([departmentId, date])
+}
+
+model AttendanceDay {
+  id            String   @id @default(cuid())
+  employeeId    String
+  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date          DateTime
+  status        String
+  overtimeHours Float    @default(0)
+
+  @@unique([employeeId, date])
+}
+
+model LeaveRequest {
+  id          String    @id @default(cuid())
+  employeeId  String
+  employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  type        String
+  startDate   DateTime
+  endDate     DateTime
+  days        Int
+  status      String    @default("PENDING")
+  reason      String    @default("")
+  decidedById String?
+  decidedBy   User?     @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([employeeId, startDate])
+  @@index([status])
+}
+
+model PayrollRun {
+  id          String    @id @default(cuid())
+  year        Int
+  month       Int
+  createdById String
+  createdBy   User      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime  @default(now())
+  payslips    Payslip[]
+
+  @@unique([year, month])
+}
+
+model Payslip {
+  id          String     @id @default(cuid())
+  runId       String
+  run         PayrollRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employeeId  String
+  employee    Employee   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  basicSalary Float
+  allowances  Float
+  overtime    Float
+  deductions  Float
+  unpaidLeave Float
+  net         Float
+
+  @@unique([runId, employeeId])
+  @@index([employeeId])
+}
+
+model JobPosting {
+  id           String      @id @default(cuid())
+  title        String
+  departmentId String
+  department   Department  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  description  String      @default("")
+  status       String      @default("OPEN")
+  createdAt    DateTime    @default(now())
+  applicants   Applicant[]
+
+  @@index([status])
+}
+
+model Applicant {
+  id         String      @id @default(cuid())
+  postingId  String
+  posting    JobPosting  @relation(fields: [postingId], references: [id], onDelete: Cascade)
+  fullName   String
+  email      String
+  stage      String      @default("APPLIED")
+  employeeId String?     @unique
+  employee   Employee?   @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  createdAt  DateTime    @default(now())
+
+  @@unique([postingId, email])
+}
+
+model Course {
+  id        String           @id @default(cuid())
+  name      String           @unique
+  mandatory Boolean          @default(false)
+  records   TrainingRecord[]
+}
+
+model TrainingRecord {
+  id          String   @id @default(cuid())
+  courseId    String
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  attendedOn  DateTime
+  certificate String   @default("")
+  expiresOn   DateTime?
+
+  @@index([employeeId])
+  @@index([expiresOn])
 }
