@@ -90,7 +90,7 @@ export const modulePermissions: Record<AppModule, readonly AppRole[]> = {
   billing: ["ADMIN", "ACCOUNTANT"],
   inventory: ["ADMIN", "INVENTORY_MANAGER"],
   hr: ["ADMIN", "HR_OFFICER"],
-  reports: ["ADMIN", "ACCOUNTANT", "HR_OFFICER", "INVENTORY_MANAGER"],
+  reports: [...roles],
   admin: ["ADMIN"],
 };
 

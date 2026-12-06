@@ -32,6 +32,7 @@ Shared foundations used by every module: departments, users, roles, and an audit
 - Prisma ORM 6 with SQLite
 - NextAuth 4, Credentials provider, bcrypt password hashes (`bcryptjs`)
 - Zod for validation
+- Recharts for the reports dashboard
 
 ## Folder conventions
 
@@ -57,6 +58,7 @@ src/app/(workspace)/(modules)/pharmacy/  Formulary, pharmacist worklist, dispens
 src/app/(workspace)/(modules)/inventory/  Item master, stores, batches, purchase orders, alerts, and the equipment register
 src/app/(workspace)/(modules)/billing/  Price list, invoices, payments, claims, accounting reports, and the patient Billing tab
 src/app/(workspace)/(modules)/hr/  Staff records, roster, attendance, leave, payroll, recruitment, and training
+src/app/(workspace)/(modules)/reports/  Role dashboards, Recharts charts, and CSV or Excel export
 src/app/(workspace)/me/  Each employee’s own payslips and leave
 src/lib/cdss/          Rule engine: conditions, early warning score, dose limits, and drug tables
 src/lib/workflows/     Status machines for the outpatient visit, inpatient stay, lab order, and radiology order
@@ -94,7 +96,7 @@ The signed-in shell groups navigation into Medical and Administrative. The hospi
 | Billing and accounting | Administrative | `/billing` | Price list, invoices, payments, claims, and accounting reports |
 | Inventory and supply chain | Administrative | `/inventory` | Items, stores, batches, purchase orders, alerts, and equipment |
 | HR | Administrative | `/hr` | Staff records, roster, attendance, leave, payroll, recruitment, and training |
-| Reports | Administrative | `/reports` | Coming soon |
+| Reports | Administrative | `/reports` | Role dashboards, charts, and CSV or Excel export |
 | Admin | Administrative | `/admin` | User administration is available |
 
 The EHR is not a separate module. It is this hospital's chart plus records exchanged with other facilities. See EMR vs EHR. Older paths `/lis`, `/ris`, `/scheduling`, and `/users` redirect to `/laboratory`, `/radiology`, `/appointments`, and `/admin`.
@@ -137,7 +139,7 @@ The sidebar and home table show only rows this map allows.
 | Billing | ACCOUNTANT |
 | Inventory | INVENTORY_MANAGER |
 | HR | HR_OFFICER |
-| Reports | ACCOUNTANT, HR_OFFICER, INVENTORY_MANAGER |
+| Reports | Every signed-in role. Each role sees the sections that match the work. Admin sees all. |
 | Admin | ADMIN only |
 
 `src/proxy.ts` reads the NextAuth JWT and:
@@ -592,5 +594,6 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - `/journey/appointments/[id]` and `/journey/admissions/[id]` show the steps in a horizontal line. A finished step shows who did it and when. The current step is marked. A path the visit did not take is marked not needed. The journey link sits on today’s clinic list, the doctor’s queue, and the admission.
 - `/inbox` is the task list for the signed-in role. A laboratory technician sees new lab orders. A pathologist sees results waiting for verification. A radiologist sees imaging that is not delivered. A doctor sees checked-in visits and completed results, and can mark a result reviewed. A nurse sees medication doses that are due. Reception sees today’s visits that are still booked. A pharmacist sees medication orders that are not dispensed. An accountant sees invoices with a patient balance. The top bar links to the inbox.
 - The same four workflows are drawn in `docs/workflows.md` as BPMN-style Mermaid diagrams: start and end events, tasks, and exclusive gateways.
-- Reports at `/reports` stays an administrative summary for later. Clinical roles do not see it.
-- Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, Admissions, Orders, Laboratory, Radiology, PACS, CDSS, Pharmacy, Inventory, Billing, HR, and Admin still render “Coming soon”.
+- Reports live at `/reports`. Every signed-in role can open it. Admin sees every section. A doctor or nurse sees the hospital overview, clinical measures, and operations. A laboratory technician or pathologist sees lab turnaround and critical results. A radiologist sees imaging turnaround. Reception sees the overview and operations. An accountant sees finance. An inventory manager sees stock. A pharmacist sees medicine stock. An HR officer sees staff, leave, and licenses. The date range defaults to the current month and can be narrowed to today. Each table has a CSV link and an Excel link. Opening the dashboard writes `VIEW` on `Report` with the dates and the section names. Export writes `VIEW` with the table id and the format. Those rows do not store a diagnosis, a result value, a license number, or a national ID.
+- Hospital overview counts distinct patients with a visit, an appointment that was not cancelled, or an admission in the range, plus admissions, discharges, average daily bed occupancy, emergency encounters, and outpatient encounters. Clinical counts ICD-10 diagnoses on encounters in the range, average lab turnaround from the stored minutes, radiology minutes from order to delivery, and critical lab flags. Decision-support alerts are the stored critical-result and early-warning events. The override rate is overrides divided by those alerts plus overrides. Operations uses discharged stays for the average length of stay, a daily occupancy trend, and the no-show share of appointments that already started and were not cancelled. Finance sums charges in the range by department and by month. Outstanding balances are unpaid patient shares now. Claim rejection uses claims created in the range. Inventory values quantity still on hand, usable stock below the reorder level, and batches expiring within 90 days. HR counts active staff by department, approved leave that overlaps the range, and licenses due within 30 days.
+- Admin at `/admin` is the user directory. The sidebar modules are available.
