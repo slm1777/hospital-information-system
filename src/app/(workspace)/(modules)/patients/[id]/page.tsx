@@ -10,6 +10,7 @@ import { ReleasedLabResults } from "../../laboratory/results";
 import { PatientInvoices } from "../../billing/patient-list";
 import { DeliveredImagingReports } from "../../radiology/imaging";
 import { logAction } from "@/lib/audit";
+import { requireChartAccess } from "@/lib/break-glass";
 import { canAccessModule, canEditPatients } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
@@ -58,8 +59,12 @@ async function PatientProfile({
     notFound();
   }
 
+  const next = tab === "overview" ? `/patients/${patient.id}` : `/patients/${patient.id}?tab=${tab}`;
+  await requireChartAccess(user, patient.id, next);
+
   await logAction({
     userId: user.id,
+    patientId: patient.id,
     action: "VIEW",
     entity: "Patient",
     entityId: patient.id,

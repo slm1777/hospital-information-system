@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { logAction } from "@/lib/audit";
 import { roleLabels, roles } from "@/lib/permissions";
@@ -55,7 +56,12 @@ export default async function AdminPage({
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-6 py-10">
       <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold text-blue-950">Admin</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-semibold text-blue-950">Admin</h1>
+          <Link href="/admin/audit" className="text-sm font-medium text-blue-800">
+            Audit log
+          </Link>
+        </div>
         <p className="text-sm text-slate-600">
           Create accounts, assign a role and department, and deactivate access.
           Passwords are stored as bcrypt hashes.

@@ -20,6 +20,7 @@ import {
 import { AllergyForm, EncounterVisitForm, HistoryForm, ImmunizationForm, MedicationForm, ProblemForm } from "./forms";
 import { RecordExchange } from "./exchange";
 import { EmrHeader } from "./header";
+import { RevisionList } from "./revisions";
 import { RecordTimeline } from "./timeline";
 import {
   allergySeverityLabels,
@@ -41,10 +42,10 @@ export async function EmrChart({
   const patient = await prisma.patient.findUnique({
     where: { id: patientId },
     include: {
-      allergies: { orderBy: { allergen: "asc" } },
-      problems: { orderBy: { name: "asc" } },
-      medications: { orderBy: { startDate: "desc" } },
-      immunizations: { orderBy: { date: "desc" } },
+      allergies: { where: { deletedAt: null }, orderBy: { allergen: "asc" } },
+      problems: { where: { deletedAt: null }, orderBy: { name: "asc" } },
+      medications: { where: { deletedAt: null }, orderBy: { startDate: "desc" } },
+      immunizations: { where: { deletedAt: null }, orderBy: { date: "desc" } },
       history: true,
       encounters: {
         orderBy: { visitDate: "desc" },
@@ -66,6 +67,7 @@ export async function EmrChart({
 
   await logAction({
     userId: viewerId,
+    patientId: patient.id,
     action: "VIEW",
     entity: "EmrChart",
     entityId: patient.id,
@@ -255,6 +257,7 @@ export async function EmrChart({
       <Section id="imaging" title="Imaging">
         <DeliveredImagingReports patientId={patient.id} viewerId={viewerId} role={role} />
       </Section>
+      <RevisionList patientId={patient.id} encounterId="" />
     </div>
   );
 }

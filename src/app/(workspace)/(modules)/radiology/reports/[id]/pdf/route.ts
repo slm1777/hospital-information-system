@@ -1,4 +1,5 @@
 import { logAction } from "@/lib/audit";
+import { requireChartAccess } from "@/lib/break-glass";
 import { hospitalName } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
@@ -33,8 +34,10 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   if (!exam) {
     return new Response("This report is not signed.", { status: 404 });
   }
+  await requireChartAccess(user, order.patientId, `/radiology/reports/${report.id}/pdf`);
   await logAction({
     userId: user.id,
+    patientId: order.patientId,
     action: "VIEW",
     entity: "RadiologyReport",
     entityId: report.id,

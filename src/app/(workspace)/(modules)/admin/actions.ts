@@ -93,7 +93,7 @@ export async function setUserActive(formData: FormData) {
 
   await prisma.user.update({
     where: { id: user.id },
-    data: { active },
+    data: active ? { active, failedAttempts: 0, lockedUntil: null } : { active },
   });
   await logAction({
     userId: actor.id,

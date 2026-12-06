@@ -179,6 +179,7 @@ export async function registerPatient(
 
   await logAction({
     userId: actor.id,
+    patientId: patient.id,
     action: "CREATE",
     entity: "Patient",
     entityId: patient.id,
@@ -256,6 +257,7 @@ export async function updatePatient(
 
   await logAction({
     userId: actor.id,
+    patientId: updated.id,
     action: "UPDATE",
     entity: "Patient",
     entityId: updated.id,
@@ -280,6 +282,7 @@ export async function setSharingConsent(formData: FormData) {
     await prisma.patient.update({ where: { id: existing.id }, data: { sharingConsent } });
     await logAction({
       userId: actor.id,
+      patientId: existing.id,
       action: "UPDATE",
       entity: "Patient",
       entityId: existing.id,

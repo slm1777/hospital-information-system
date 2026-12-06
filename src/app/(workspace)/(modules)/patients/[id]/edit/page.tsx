@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { requireChartAccess } from "@/lib/break-glass";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
 import { canEditPatients } from "@/lib/permissions";
@@ -35,6 +36,7 @@ async function EditPatientForm({
   if (!patient) {
     notFound();
   }
+  await requireChartAccess(user, patient.id, `/patients/${patient.id}/edit`);
 
   const initial: PatientFieldValues = {
     nationalId: patient.nationalId,

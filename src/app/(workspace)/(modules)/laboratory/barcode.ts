@@ -44,7 +44,7 @@ const CODE39: Record<string, string> = {
 const NARROW = 2;
 const WIDE = 6;
 
-export function barcodeSvg(value: string) {
+export function barcodeBars(value: string) {
   const text = `*${value.toUpperCase()}*`;
   const bars: { x: number; width: number }[] = [];
   let cursor = 12;
@@ -62,9 +62,5 @@ export function barcodeSvg(value: string) {
     }
     cursor += NARROW;
   }
-  const width = cursor + 12;
-  const rects = bars
-    .map((bar) => `<rect x="${bar.x}" y="0" width="${bar.width}" height="56" fill="currentColor" />`)
-    .join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} 56" class="h-16 w-full text-slate-950" role="img" aria-label="Barcode ${value}">${rects}</svg>`;
+  return { width: cursor + 12, bars };
 }

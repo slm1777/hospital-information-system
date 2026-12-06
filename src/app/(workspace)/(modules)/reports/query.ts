@@ -120,7 +120,7 @@ async function clinical(range: ReportRange, role: AppRole): Promise<ReportGroup>
 
   if (scope === "all") {
     const diagnoses = await prisma.diagnosis.findMany({
-      where: { encounter: { visitDate: { gte: visitFrom, lte: visitTo } } },
+      where: { deletedAt: null, encounter: { visitDate: { gte: visitFrom, lte: visitTo } } },
       include: { icd10: { select: { description: true } } },
     });
     const grouped = new Map<string, { code: string; description: string; count: number }>();

@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
-import { barcodeSvg } from "../../../barcode";
+import { barcodeBars } from "../../../barcode";
 import { PrintButton } from "../../../forms";
 import { formatWhen } from "../../../time";
 
@@ -33,7 +33,7 @@ async function SpecimenLabel({ params }: { params: Promise<{ id: string }> }) {
   if (!specimen || !specimen.order.labTest) {
     notFound();
   }
-  const svg = barcodeSvg(specimen.accessionNumber);
+  const barcode = barcodeBars(specimen.accessionNumber);
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-col gap-4 px-6 py-10">
@@ -53,7 +53,18 @@ async function SpecimenLabel({ params }: { params: Promise<{ id: string }> }) {
         <p className="text-sm">
           Collected {formatWhen(specimen.collectedAt)} · {specimen.collectedBy.name}
         </p>
-        <div className="mt-3" dangerouslySetInnerHTML={svg ? { __html: svg } : undefined} />
+        {barcode ? (
+          <svg
+            viewBox={`0 0 ${barcode.width} 56`}
+            className="mt-3 h-16 w-full text-slate-950"
+            role="img"
+            aria-label={`Barcode ${specimen.accessionNumber}`}
+          >
+            {barcode.bars.map((bar) => (
+              <rect key={`${bar.x}-${bar.width}`} x={bar.x} y={0} width={bar.width} height={56} fill="currentColor" />
+            ))}
+          </svg>
+        ) : null}
         <p className="mt-1 text-center text-xs tracking-widest">{specimen.accessionNumber}</p>
       </section>
       <PrintButton />

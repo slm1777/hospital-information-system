@@ -8,6 +8,7 @@ import { evaluatePatient } from "@/lib/cdss/facts";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
 import { canMaintainChart, canWriteClinicalNote, canWriteVitals } from "./access";
+import { recordRevision, restoreDiagnosis, withdrawDiagnosis } from "./history";
 import { calculateBodyMassIndex, todayUtcDate } from "./format";
 import type { ZodError } from "zod";
 import {
@@ -107,6 +108,7 @@ export async function createEncounter(
   });
   await logAction({
     userId: actor.id,
+    patientId,
     action: "CREATE",
     entity: "Encounter",
     entityId: encounter.id,
@@ -151,6 +153,19 @@ export async function updateEncounterVisit(
     return { error: "Choose an active doctor.", fieldErrors: { doctorId: "Choose an active doctor." } };
   }
 
+  await recordRevision({
+    patientId,
+    encounterId: encounter.id,
+    entity: "Encounter",
+    entityId: encounter.id,
+    editorId: actor.id,
+    change: "update",
+    before: {
+      visitDate: encounter.visitDate.toISOString().slice(0, 10),
+      type: encounter.type,
+      doctorId: encounter.doctorId,
+    },
+  });
   await prisma.encounter.update({
     where: { id: encounter.id },
     data: {
@@ -161,6 +176,7 @@ export async function updateEncounterVisit(
   });
   await logAction({
     userId: actor.id,
+    patientId,
     action: "UPDATE",
     entity: "Encounter",
     entityId: encounter.id,
@@ -195,12 +211,28 @@ export async function updateEncounterNote(
     return { error: "This encounter is no longer available." };
   }
 
+  await recordRevision({
+    patientId,
+    encounterId: encounter.id,
+    entity: "Encounter",
+    entityId: encounter.id,
+    editorId: actor.id,
+    change: "update",
+    before: {
+      chiefComplaint: encounter.chiefComplaint,
+      historyOfPresentIllness: encounter.historyOfPresentIllness,
+      examination: encounter.examination,
+      assessment: encounter.assessment,
+      plan: encounter.plan,
+    },
+  });
   await prisma.encounter.update({
     where: { id: encounter.id },
     data: parsed.data,
   });
   await logAction({
     userId: actor.id,
+    patientId,
     action: "UPDATE",
     entity: "Encounter",
     entityId: encounter.id,
@@ -274,6 +306,24 @@ export async function updateVitals(
 
   const bodyMassIndex =
     weightKg !== null && heightCm !== null ? calculateBodyMassIndex(weightKg, heightCm) : null;
+  await recordRevision({
+    patientId,
+    encounterId: encounter.id,
+    entity: "Encounter",
+    entityId: encounter.id,
+    editorId: actor.id,
+    change: "update",
+    before: {
+      temperature: encounter.temperature,
+      heartRate: encounter.heartRate,
+      respiratoryRate: encounter.respiratoryRate,
+      bloodPressure: encounter.bloodPressure,
+      oxygenSaturation: encounter.oxygenSaturation,
+      weightKg: encounter.weightKg,
+      heightCm: encounter.heightCm,
+      bodyMassIndex: encounter.bodyMassIndex,
+    },
+  });
   await prisma.encounter.update({
     where: { id: encounter.id },
     data: {
@@ -289,6 +339,7 @@ export async function updateVitals(
   });
   await logAction({
     userId: actor.id,
+    patientId,
     action: "UPDATE",
     entity: "Encounter",
     entityId: encounter.id,
@@ -310,6 +361,7 @@ export async function updateVitals(
   if (ews) {
     await logAction({
       userId: actor.id,
+      patientId,
       action: "CREATE",
       entity: "CdssAlert",
       entityId: encounter.id,
@@ -337,12 +389,34 @@ export async function addDiagnosis(
     return { error: "Choose a code from the list." };
   }
 
+  const removed = await prisma.diagnosis.findFirst({
+    where: { encounterId: encounter.id, code: icd.code, deletedAt: { not: null } },
+  });
+  if (removed) {
+    await restoreDiagnosis({
+      diagnosis: removed,
+      patientId,
+      editorId: actor.id,
+    });
+    await logAction({
+      userId: actor.id,
+      patientId,
+      action: "UPDATE",
+      entity: "Diagnosis",
+      entityId: removed.id,
+      details: { encounterId: encounter.id, code: icd.code, change: "restored" },
+    });
+    await recordCaseFromDiagnosis(removed.id, actor.id);
+    redirect(encounterPath(patientId, encounter.id));
+  }
+
   try {
     const diagnosis = await prisma.diagnosis.create({
       data: { encounterId: encounter.id, code: icd.code },
     });
     await logAction({
       userId: actor.id,
+      patientId,
       action: "CREATE",
       entity: "Diagnosis",
       entityId: diagnosis.id,
@@ -367,14 +441,15 @@ export async function removeDiagnosis(formData: FormData) {
   const encounterId = readText(formData, "encounterId");
   const diagnosisId = readText(formData, "diagnosisId");
   const diagnosis = await prisma.diagnosis.findFirst({
-    where: { id: diagnosisId, encounterId, encounter: { patientId } },
+    where: { id: diagnosisId, encounterId, deletedAt: null, encounter: { patientId } },
   });
   if (!diagnosis) {
     redirect(encounterPath(patientId, encounterId));
   }
-  await prisma.diagnosis.delete({ where: { id: diagnosis.id } });
+  await withdrawDiagnosis({ diagnosis, patientId, editorId: actor.id });
   await logAction({
     userId: actor.id,
+    patientId,
     action: "UPDATE",
     entity: "Diagnosis",
     entityId: diagnosis.id,
@@ -429,6 +504,7 @@ export async function saveMedication(
   });
   await logAction({
     userId: actor.id,
+    patientId,
     action: "CREATE",
     entity: "Medication",
     entityId: medication.id,
@@ -442,10 +518,21 @@ export async function setMedicationStatus(formData: FormData) {
   const patientId = readText(formData, "patientId");
   const medicationId = readText(formData, "medicationId");
   const status = readText(formData, "status") === "STOPPED" ? "STOPPED" : "ACTIVE";
-  const medication = await prisma.medication.findFirst({ where: { id: medicationId, patientId } });
+  const medication = await prisma.medication.findFirst({ where: { id: medicationId, patientId, deletedAt: null } });
   if (!medication) {
     redirect(chartPath(patientId));
   }
+  await recordRevision({
+    patientId,
+    entity: "Medication",
+    entityId: medication.id,
+    editorId: actor.id,
+    change: "update",
+    before: {
+      status: medication.status,
+      stopDate: medication.stopDate ? medication.stopDate.toISOString().slice(0, 10) : null,
+    },
+  });
   await prisma.medication.update({
     where: { id: medication.id },
     data: {
@@ -455,6 +542,7 @@ export async function setMedicationStatus(formData: FormData) {
   });
   await logAction({
     userId: actor.id,
+    patientId,
     action: "UPDATE",
     entity: "Medication",
     entityId: medication.id,
@@ -467,13 +555,22 @@ export async function removeMedication(formData: FormData) {
   const actor = await requireChartWriter();
   const patientId = readText(formData, "patientId");
   const medicationId = readText(formData, "medicationId");
-  const medication = await prisma.medication.findFirst({ where: { id: medicationId, patientId } });
+  const medication = await prisma.medication.findFirst({ where: { id: medicationId, patientId, deletedAt: null } });
   if (!medication) {
     redirect(chartPath(patientId));
   }
-  await prisma.medication.delete({ where: { id: medication.id } });
+  await recordRevision({
+    patientId,
+    entity: "Medication",
+    entityId: medication.id,
+    editorId: actor.id,
+    change: "removed",
+    before: { drug: medication.drug, dose: medication.dose, status: medication.status },
+  });
+  await prisma.medication.update({ where: { id: medication.id }, data: { deletedAt: new Date() } });
   await logAction({
     userId: actor.id,
+    patientId,
     action: "UPDATE",
     entity: "Medication",
     entityId: medication.id,
@@ -501,6 +598,7 @@ export async function saveAllergy(_previous: FormState, formData: FormData): Pro
   const allergy = await prisma.allergy.create({ data: { patientId, ...parsed.data } });
   await logAction({
     userId: actor.id,
+    patientId,
     action: "CREATE",
     entity: "Allergy",
     entityId: allergy.id,
@@ -513,13 +611,22 @@ export async function removeAllergy(formData: FormData) {
   const actor = await requireChartWriter();
   const patientId = readText(formData, "patientId");
   const allergyId = readText(formData, "allergyId");
-  const allergy = await prisma.allergy.findFirst({ where: { id: allergyId, patientId } });
+  const allergy = await prisma.allergy.findFirst({ where: { id: allergyId, patientId, deletedAt: null } });
   if (!allergy) {
     redirect(chartPath(patientId));
   }
-  await prisma.allergy.delete({ where: { id: allergy.id } });
+  await recordRevision({
+    patientId,
+    entity: "Allergy",
+    entityId: allergy.id,
+    editorId: actor.id,
+    change: "removed",
+    before: { allergen: allergy.allergen, type: allergy.type, severity: allergy.severity },
+  });
+  await prisma.allergy.update({ where: { id: allergy.id }, data: { deletedAt: new Date() } });
   await logAction({
     userId: actor.id,
+    patientId,
     action: "UPDATE",
     entity: "Allergy",
     entityId: allergy.id,
@@ -565,6 +672,7 @@ export async function saveImmunization(
   });
   await logAction({
     userId: actor.id,
+    patientId,
     action: "CREATE",
     entity: "Immunization",
     entityId: immunization.id,
@@ -578,14 +686,23 @@ export async function removeImmunization(formData: FormData) {
   const patientId = readText(formData, "patientId");
   const immunizationId = readText(formData, "immunizationId");
   const immunization = await prisma.immunization.findFirst({
-    where: { id: immunizationId, patientId },
+    where: { id: immunizationId, patientId, deletedAt: null },
   });
   if (!immunization) {
     redirect(chartPath(patientId));
   }
-  await prisma.immunization.delete({ where: { id: immunization.id } });
+  await recordRevision({
+    patientId,
+    entity: "Immunization",
+    entityId: immunization.id,
+    editorId: actor.id,
+    change: "removed",
+    before: { vaccine: immunization.vaccine, doseNumber: immunization.doseNumber },
+  });
+  await prisma.immunization.update({ where: { id: immunization.id }, data: { deletedAt: new Date() } });
   await logAction({
     userId: actor.id,
+    patientId,
     action: "UPDATE",
     entity: "Immunization",
     entityId: immunization.id,
@@ -611,6 +728,21 @@ export async function saveHistory(_previous: FormState, formData: FormData): Pro
     return { error: "This patient chart is no longer available." };
   }
   const existing = await prisma.clinicalHistory.findUnique({ where: { patientId } });
+  if (existing) {
+    await recordRevision({
+      patientId,
+      entity: "ClinicalHistory",
+      entityId: patientId,
+      editorId: actor.id,
+      change: "update",
+      before: {
+        medical: existing.medical,
+        surgical: existing.surgical,
+        family: existing.family,
+        social: existing.social,
+      },
+    });
+  }
   await prisma.clinicalHistory.upsert({
     where: { patientId },
     create: { patientId, ...parsed.data },
@@ -621,6 +753,7 @@ export async function saveHistory(_previous: FormState, formData: FormData): Pro
   );
   await logAction({
     userId: actor.id,
+    patientId,
     action: existing ? "UPDATE" : "CREATE",
     entity: "ClinicalHistory",
     entityId: patientId,
@@ -646,6 +779,7 @@ export async function saveProblem(_previous: FormState, formData: FormData): Pro
   const problem = await prisma.problem.create({ data: { patientId, ...parsed.data } });
   await logAction({
     userId: actor.id,
+    patientId,
     action: "CREATE",
     entity: "Problem",
     entityId: problem.id,
@@ -659,13 +793,22 @@ export async function setProblemStatus(formData: FormData) {
   const patientId = readText(formData, "patientId");
   const problemId = readText(formData, "problemId");
   const status = readText(formData, "status") === "RESOLVED" ? "RESOLVED" : "ACTIVE";
-  const problem = await prisma.problem.findFirst({ where: { id: problemId, patientId } });
+  const problem = await prisma.problem.findFirst({ where: { id: problemId, patientId, deletedAt: null } });
   if (!problem) {
     redirect(chartPath(patientId));
   }
+  await recordRevision({
+    patientId,
+    entity: "Problem",
+    entityId: problem.id,
+    editorId: actor.id,
+    change: "update",
+    before: { status: problem.status },
+  });
   await prisma.problem.update({ where: { id: problem.id }, data: { status } });
   await logAction({
     userId: actor.id,
+    patientId,
     action: "UPDATE",
     entity: "Problem",
     entityId: problem.id,
@@ -678,13 +821,22 @@ export async function removeProblem(formData: FormData) {
   const actor = await requireChartWriter();
   const patientId = readText(formData, "patientId");
   const problemId = readText(formData, "problemId");
-  const problem = await prisma.problem.findFirst({ where: { id: problemId, patientId } });
+  const problem = await prisma.problem.findFirst({ where: { id: problemId, patientId, deletedAt: null } });
   if (!problem) {
     redirect(chartPath(patientId));
   }
-  await prisma.problem.delete({ where: { id: problem.id } });
+  await recordRevision({
+    patientId,
+    entity: "Problem",
+    entityId: problem.id,
+    editorId: actor.id,
+    change: "removed",
+    before: { name: problem.name, status: problem.status },
+  });
+  await prisma.problem.update({ where: { id: problem.id }, data: { deletedAt: new Date() } });
   await logAction({
     userId: actor.id,
+    patientId,
     action: "UPDATE",
     entity: "Problem",
     entityId: problem.id,

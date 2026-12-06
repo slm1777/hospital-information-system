@@ -1,4 +1,5 @@
 import { logAction } from "@/lib/audit";
+import { requireChartAccess } from "@/lib/break-glass";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
 import { readPacsFile } from "../../files";
@@ -19,8 +20,10 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   if (!image) {
     return new Response("Image not found.", { status: 404 });
   }
+  await requireChartAccess(user, image.series.pacsStudy.patientId, `/pacs/images/${image.id}`);
   await logAction({
     userId: user.id,
+    patientId: image.series.pacsStudy.patientId,
     action: "VIEW",
     entity: "PacsImage",
     entityId: image.id,

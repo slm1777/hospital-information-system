@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { logAction } from "@/lib/audit";
+import { requireChartAccess } from "@/lib/break-glass";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
 import { canMaintainChart, canWriteClinicalNote, canWriteVitals } from "@/app/(workspace)/(modules)/emr/access";
@@ -9,6 +10,7 @@ import { removeDiagnosis, updateEncounterVisit } from "@/app/(workspace)/(module
 import { AddDiagnosisForm, EncounterNoteForm, EncounterVisitForm, VitalsForm } from "@/app/(workspace)/(modules)/emr/forms";
 import { formatBmi } from "@/app/(workspace)/(modules)/emr/format";
 import { EmrHeader } from "@/app/(workspace)/(modules)/emr/header";
+import { RevisionList } from "@/app/(workspace)/(modules)/emr/revisions";
 import { DecisionSupport } from "@/app/(workspace)/(modules)/cdss/support";
 import { EncounterOrders } from "@/app/(workspace)/(modules)/orders/encounter-orders";
 import { formatDateOnly } from "../../../../schema";
@@ -37,18 +39,23 @@ async function EncounterRecord({
   const user = await requireModule("emr");
   const { id, encounterId } = await params;
   const queryParams = await searchParams;
+  const patient = await prisma.patient.findUnique({ where: { id }, select: { id: true } });
+  if (!patient) {
+    notFound();
+  }
+  await requireChartAccess(user, patient.id, `/patients/${patient.id}/emr/encounters/${encounterId}`);
   const query = queryParams.q?.trim() ?? "";
   const encounter = await prisma.encounter.findFirst({
     where: { id: encounterId, patientId: id },
     include: {
       patient: {
         include: {
-          allergies: { orderBy: { allergen: "asc" } },
-          problems: { where: { status: "ACTIVE" }, orderBy: { name: "asc" } },
+          allergies: { where: { deletedAt: null }, orderBy: { allergen: "asc" } },
+          problems: { where: { status: "ACTIVE", deletedAt: null }, orderBy: { name: "asc" } },
         },
       },
       doctor: { select: { id: true, name: true, active: true } },
-      diagnoses: { include: { icd10: true }, orderBy: { code: "asc" } },
+      diagnoses: { where: { deletedAt: null }, include: { icd10: true }, orderBy: { code: "asc" } },
     },
   });
   if (!encounter) {
@@ -76,6 +83,7 @@ async function EncounterRecord({
 
   await logAction({
     userId: user.id,
+    patientId: encounter.patientId,
     action: "VIEW",
     entity: "Encounter",
     entityId: encounter.id,
@@ -236,6 +244,7 @@ async function EncounterRecord({
         ) : null}
       </section>
 
+      <RevisionList patientId={encounter.patientId} encounterId={encounter.id} />
       <EncounterOrders
         patientId={encounter.patientId}
         encounterId={encounter.id}

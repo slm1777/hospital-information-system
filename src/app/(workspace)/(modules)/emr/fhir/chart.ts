@@ -6,13 +6,13 @@ export const chartInclude = {
     orderBy: { visitDate: "desc" },
     include: {
       doctor: { select: { name: true } },
-      diagnoses: { include: { icd10: { select: { code: true, description: true } } } },
+      diagnoses: { where: { deletedAt: null }, include: { icd10: { select: { code: true, description: true } } } },
     },
   },
-  medications: { orderBy: { startDate: "desc" } },
-  allergies: { orderBy: { allergen: "asc" } },
-  immunizations: { orderBy: { date: "desc" } },
-  problems: { orderBy: { name: "asc" } },
+  medications: { where: { deletedAt: null }, orderBy: { startDate: "desc" } },
+  allergies: { where: { deletedAt: null }, orderBy: { allergen: "asc" } },
+  immunizations: { where: { deletedAt: null }, orderBy: { date: "desc" } },
+  problems: { where: { deletedAt: null }, orderBy: { name: "asc" } },
   orders: {
     where: { status: { not: "CANCELLED" } },
     orderBy: { orderedAt: "desc" },

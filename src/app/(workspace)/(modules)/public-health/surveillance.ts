@@ -215,7 +215,7 @@ export async function loadSurveillance(input: { from?: string; to?: string; grou
     prisma.area.findMany(),
     prisma.notifiableDisease.findMany({ orderBy: { name: "asc" } }),
     prisma.diagnosis.findMany({
-      where: { encounter: { visitDate: { gte: range.start, lte: range.end } } },
+      where: { deletedAt: null, encounter: { visitDate: { gte: range.start, lte: range.end } } },
       select: {
         code: true,
         encounter: {
@@ -263,6 +263,7 @@ export async function loadSurveillance(input: { from?: string; to?: string; grou
     }));
   const cases = await prisma.caseReport.findMany({
     where: {
+      deletedAt: null,
       occurredOn: { gte: range.start, lte: range.end },
       ...(age ? { ageGroup: age } : {}),
     },
@@ -297,7 +298,7 @@ export async function loadSurveillance(input: { from?: string; to?: string; grou
 export async function outbreakAlerts(): Promise<OutbreakAlert[]> {
   const { today, weekStart, priorStart, priorEnd } = surveillanceWeeks();
   const reports = await prisma.caseReport.findMany({
-    where: { occurredOn: { gte: priorStart, lte: today } },
+    where: { deletedAt: null, occurredOn: { gte: priorStart, lte: today } },
     select: { disease: true, governorate: true, city: true, district: true, occurredOn: true },
   });
   const buckets = new Map<string, { disease: string; area: string; thisWeek: number; prior: number }>();

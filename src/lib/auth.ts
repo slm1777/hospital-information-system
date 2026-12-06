@@ -5,6 +5,7 @@ import { z } from "zod";
 import { logAction } from "@/lib/audit";
 import { isAppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { idleTimeoutMs, lockoutMs, maxFailedAttempts, sessionIsIdle } from "@/lib/session-policy";
 
 const credentialsSchema = z.object({
   email: z.string().trim().email(),
@@ -17,6 +18,8 @@ export const authOptions: NextAuthOptions = {
   },
   session: {
     strategy: "jwt",
+    maxAge: idleTimeoutMs / 1000,
+    updateAge: 60,
   },
   providers: [
     CredentialsProvider({
@@ -59,19 +62,46 @@ export const authOptions: NextAuthOptions = {
           return null;
         }
 
-        const passwordMatches = await bcrypt.compare(
-          parsed.data.password,
-          user.passwordHash,
-        );
-        if (!passwordMatches) {
+        const now = new Date();
+        if (user.lockedUntil && user.lockedUntil > now) {
           await logAction({
             userId: user.id,
             action: "LOGIN_FAILED",
             entity: "User",
             entityId: user.id,
-            details: { reason: "invalid_password" },
+            details: { reason: "locked" },
           });
           return null;
+        }
+
+        const passwordMatches = await bcrypt.compare(
+          parsed.data.password,
+          user.passwordHash,
+        );
+        if (!passwordMatches) {
+          const attempts = user.failedAttempts + 1;
+          await prisma.user.update({
+            where: { id: user.id },
+            data: {
+              failedAttempts: attempts,
+              lockedUntil: attempts >= maxFailedAttempts ? new Date(now.getTime() + lockoutMs) : null,
+            },
+          });
+          await logAction({
+            userId: user.id,
+            action: "LOGIN_FAILED",
+            entity: "User",
+            entityId: user.id,
+            details: { reason: attempts >= maxFailedAttempts ? "locked" : "invalid_password" },
+          });
+          return null;
+        }
+
+        if (user.failedAttempts > 0 || user.lockedUntil) {
+          await prisma.user.update({
+            where: { id: user.id },
+            data: { failedAttempts: 0, lockedUntil: null },
+          });
         }
 
         await logAction({
@@ -93,14 +123,28 @@ export const authOptions: NextAuthOptions = {
   ],
   callbacks: {
     async jwt({ token, user }) {
+      const now = Date.now();
       if (user) {
         token.id = user.id;
         token.role = user.role;
         token.departmentId = user.departmentId;
+        token.lastActivity = now;
+        token.expired = false;
+        return token;
       }
+      const last = typeof token.lastActivity === "number" ? token.lastActivity : now;
+      if (sessionIsIdle(last, now)) {
+        token.expired = true;
+        return token;
+      }
+      token.lastActivity = now;
+      token.expired = false;
       return token;
     },
     async session({ session, token }) {
+      if (token.expired || !token.id || !isAppRole(token.role) || !token.departmentId) {
+        return session;
+      }
       session.user = {
         id: token.id,
         name: token.name,

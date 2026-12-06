@@ -41,6 +41,9 @@ yarn-error.log*
 # local file storage
 /storage
 
+# database and image backups
+/backups
+
 # vercel
 .vercel
 

@@ -15,13 +15,13 @@ export async function patientIdFor(type: FhirType, id: string) {
   if (type === "Condition" && id.startsWith("condition-")) {
     const row = await prisma.diagnosis.findUnique({
       where: { id: id.slice("condition-".length) },
-      select: { encounter: { select: { patientId: true } } },
+      select: { deletedAt: true, encounter: { select: { patientId: true } } },
     });
-    return row?.encounter.patientId ?? null;
+    return row && !row.deletedAt ? row.encounter.patientId : null;
   }
   if (type === "Condition" && id.startsWith("problem-")) {
-    const row = await prisma.problem.findUnique({ where: { id: id.slice("problem-".length) }, select: { patientId: true } });
-    return row?.patientId ?? null;
+    const row = await prisma.problem.findUnique({ where: { id: id.slice("problem-".length) }, select: { patientId: true, deletedAt: true } });
+    return row && !row.deletedAt ? row.patientId : null;
   }
   if (type === "Observation") {
     const vital = id.match(new RegExp(`^vital-(.+)-${vitalSuffix}$`));
@@ -39,20 +39,20 @@ export async function patientIdFor(type: FhirType, id: string) {
     return null;
   }
   if (type === "MedicationRequest" && id.startsWith("med-")) {
-    const row = await prisma.medication.findUnique({ where: { id: id.slice("med-".length) }, select: { patientId: true } });
-    return row?.patientId ?? null;
+    const row = await prisma.medication.findUnique({ where: { id: id.slice("med-".length) }, select: { patientId: true, deletedAt: true } });
+    return row && !row.deletedAt ? row.patientId : null;
   }
   if (type === "MedicationRequest" && id.startsWith("order-")) {
     const row = await prisma.order.findUnique({ where: { id: id.slice("order-".length) }, select: { patientId: true, type: true, status: true } });
     return row && row.type === "MEDICATION" && row.status !== "CANCELLED" ? row.patientId : null;
   }
   if (type === "AllergyIntolerance") {
-    const row = await prisma.allergy.findUnique({ where: { id }, select: { patientId: true } });
-    return row?.patientId ?? null;
+    const row = await prisma.allergy.findUnique({ where: { id }, select: { patientId: true, deletedAt: true } });
+    return row && !row.deletedAt ? row.patientId : null;
   }
   if (type === "Immunization") {
-    const row = await prisma.immunization.findUnique({ where: { id }, select: { patientId: true } });
-    return row?.patientId ?? null;
+    const row = await prisma.immunization.findUnique({ where: { id }, select: { patientId: true, deletedAt: true } });
+    return row && !row.deletedAt ? row.patientId : null;
   }
   if (type === "DiagnosticReport" && id.startsWith("lab-report-")) {
     const row = await prisma.labResult.findUnique({

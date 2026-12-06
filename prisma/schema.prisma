@@ -68,8 +68,10 @@ model User {
   role         Role
   departmentId String
   department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  active       Boolean     @default(true)
-  auditLogs    AuditLog[]
+  active         Boolean     @default(true)
+  failedAttempts Int         @default(0)
+  lockedUntil    DateTime?
+  auditLogs      AuditLog[]
   encounters   Encounter[]
   schedules    DoctorSchedule[]
   appointments Appointment[]
@@ -96,6 +98,8 @@ model User {
   payrollRuns         PayrollRun[]
   leaveDecisions      LeaveRequest[]
   workflowEvents      WorkflowEvent[]
+  breakGlass          BreakGlass[]
+  emrRevisions        EmrRevision[]
 }
 
 model AuditLog {
@@ -106,10 +110,40 @@ model AuditLog {
   entity    String
   entityId  String
   timestamp DateTime @default(now())
+  patientId String?
   details   Json?
 
   @@index([userId])
   @@index([entity, entityId])
+  @@index([patientId])
+  @@index([timestamp])
+}
+
+model BreakGlass {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  patientId String
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  reason    String
+  createdAt DateTime @default(now())
+
+  @@index([userId, patientId, createdAt])
+}
+
+model EmrRevision {
+  id          String   @id @default(cuid())
+  patientId   String
+  encounterId String   @default("")
+  entity      String
+  entityId    String
+  editorId    String
+  editor      User     @relation(fields: [editorId], references: [id], onDelete: Restrict)
+  change      String
+  before      Json
+  at          DateTime @default(now())
+
+  @@index([patientId, encounterId, at])
 }
 
 model Patient {
@@ -143,6 +177,7 @@ model Patient {
   admissions            Admission[]
   orders                Order[]
   cdssOverrides         CdssOverride[]
+  breakGlass            BreakGlass[]
 
   @@index([nationalId])
   @@index([fullName, dateOfBirth])
@@ -657,6 +692,7 @@ model Diagnosis {
   code        String
   icd10       Icd10Code @relation(fields: [code], references: [code], onDelete: Restrict)
   createdAt   DateTime  @default(now())
+  deletedAt   DateTime?
   caseReport  CaseReport?
 
   @@unique([encounterId, code])
@@ -692,6 +728,7 @@ model CaseReport {
   district     String    @default("")
   occurredOn   DateTime
   createdAt    DateTime  @default(now())
+  deletedAt    DateTime?
 
   @@index([disease, occurredOn])
   @@index([occurredOn])
@@ -710,6 +747,7 @@ model Medication {
   status    MedicationStatus @default(ACTIVE)
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
+  deletedAt DateTime?
 
   @@index([patientId, status])
 }
@@ -723,6 +761,7 @@ model Allergy {
   reaction  String
   severity  AllergySeverity
   createdAt DateTime        @default(now())
+  deletedAt DateTime?
 
   @@index([patientId])
 }
@@ -734,8 +773,9 @@ model Immunization {
   vaccine    String
   date       DateTime
   doseNumber Int
-  lot        String   @default("")
-  createdAt  DateTime @default(now())
+  lot        String    @default("")
+  createdAt  DateTime  @default(now())
+  deletedAt  DateTime?
 
   @@index([patientId, date])
 }
@@ -758,6 +798,7 @@ model Problem {
   status    ProblemStatus @default(ACTIVE)
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
+  deletedAt DateTime?
 
   @@index([patientId, status])
 }

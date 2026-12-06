@@ -26,6 +26,11 @@ export function LoginForm({ callbackUrl }: { callbackUrl: string }) {
 
     setPending(false);
 
+    if (result?.status === 429) {
+      setError("Too many sign-in attempts. Wait a minute and try again.");
+      return;
+    }
+
     if (!result || result.error) {
       setError("Invalid email or password, or the account is inactive.");
       return;

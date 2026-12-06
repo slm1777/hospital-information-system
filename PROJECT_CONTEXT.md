@@ -44,7 +44,8 @@ prisma/seed.ts             Demo departments and one user per role
 src/proxy.ts               Request gate (Next.js 16 name for middleware)
 src/app/                   App Router pages and route handlers
 src/app/(workspace)/       Signed-in shell: sidebar, top bar, home, and modules
-src/app/(workspace)/(modules)/admin/      Admin user administration
+src/app/(workspace)/(modules)/admin/      Admin user administration and the audit log
+scripts/backup.mjs         Copies prisma/dev.db and storage/pacs into backups/
 src/app/(workspace)/(modules)/patients/   Master Patient Index: list, register, profile, edit
 src/app/(workspace)/(modules)/emr/        Chart screens, FHIR mapping, import, timeline, and the patient EMR tab
 src/app/api/fhir/                         Read-only FHIR R4 API
@@ -73,6 +74,7 @@ src/components/ui/         shadcn/ui primitives
 src/lib/permissions.ts     Role-to-module access map
 src/lib/                   Shared server helpers (Prisma client, auth, audit)
 storage/pacs/              Local image files for the simplified PACS (gitignored)
+backups/                   Database and PACS copies from the backup script (gitignored)
 ```
 
 Do not put feature logic in `src/lib` when it belongs to one module. The workflow machines are shared because the visit, the stay, the lab, and radiology all record steps through them. Keep secrets in `.env`. Commit `.env.example` only.
@@ -154,13 +156,39 @@ The sidebar and home table show only rows this map allows.
 - sends a signed-in user to `/access-denied` when the page is outside their role
 - returns HTTP 403 `{ "error": "Access denied" }` for an API route outside their role
 
-Pages and route handlers check the same map again. The proxy does not query the database.
+Pages and route handlers check the same map again. The proxy does not query the database. A token that has been idle for 15 minutes is refused, and the session cookie is cleared.
+
+## Security & Privacy
+
+A hospital record has to stay confidential, stay accurate, and stay available.
+
+### Confidentiality
+
+The proxy checks the role in the JWT. Every API route checks again in the handler. `/api/auth` is the sign-in route. `/api/fhir` requires the bearer token on GET and returns 405 for writes. `/api/[module]` requires a session and `canAccessModule`. Report export, public-health export, invoice PDFs, and HR payslip PDFs check the module. A payslip under `/me` is returned only when it belongs to the signed-in user.
+
+A doctor who opens a patient they are not treating must enter a reason first. Treating means an encounter, appointment, admission, or order already names that doctor, or they entered a reason in the last 15 minutes. The reason is stored on `BreakGlass`. The audit row is `CREATE` on `BreakGlass` with `breakGlass: true` and does not copy the reason text. `/admin/audit` highlights those rows and shows the reason to an administrator. Nurses and other roles are not asked. Admin is not asked. The same check runs on the patient profile, the edit page, the encounter, the EHR export, a signed radiology PDF, and a PACS image.
+
+Public health stays aggregated. Audit details do not store passwords, national IDs, clinical notes, override reasons, or the break-glass reason.
+
+### Integrity
+
+Inputs are checked with Zod. Prisma sends values as parameters. The only raw SQL is `SELECT 1` in a tagged template. The specimen label draws the barcode as SVG elements. An accession character outside Code 39 is left off the barcode.
+
+A diagnosis, medication, allergy, immunization, or problem is removed by setting `deletedAt`. The chart, decision support, reports, public health, and FHIR omit those rows. A notifiable case report is withdrawn the same way. Adding the same diagnosis code again clears `deletedAt`. `EmrRevision` keeps the previous values of an edited encounter, history, medication status, or problem status, and the values of a removed entry. That snapshot stays out of the audit log. Removing a clinic day, and voiding a charge line, still delete those rows. They are not the clinical chart.
+
+### Availability
+
+Sign-in from one address is limited to 10 attempts in a minute. The counter is in memory on this one server and resets when the process restarts. It does not store the password. Five wrong passwords set `lockedUntil` 15 minutes ahead. A correct password during the lock is refused. The audit reason is `invalid_password` or `locked`. Activating the account in Admin clears the lock.
+
+The session cookie carries `lastActivity`. Each request while the person is working refreshes it. After 15 minutes without a request, the proxy and the session callback treat the token as signed out.
+
+`node scripts/backup.mjs` copies `prisma/dev.db` and `storage/pacs` into `backups/<timestamp>/`. That folder is gitignored.
 
 ## Data model
 
 Implemented in `prisma/schema.prisma`.
 
-Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`, `20261205233739_radiology`, `20261205234716_pacs`, `20261206000654_cdss`, `20261206002708_pharmacy`, `20261206205500_inventory`, `20261206213000_billing`, `20261206220000_hr`, `20261206223000_ehr`, `20261206230000_workflows`, `20261206234000_public_health`.
+Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`, `20261205233739_radiology`, `20261205234716_pacs`, `20261206000654_cdss`, `20261206002708_pharmacy`, `20261206205500_inventory`, `20261206213000_billing`, `20261206220000_hr`, `20261206223000_ehr`, `20261206230000_workflows`, `20261206234000_public_health`, `20261206235000_security`.
 
 ### Department
 
@@ -182,6 +210,8 @@ Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, 
 | role | Role | See enum below |
 | departmentId | String | Required. One department per user |
 | active | Boolean | Default `true`. Inactive users cannot sign in |
+| failedAttempts | Int | Wrong passwords since the last successful sign-in. Resets to 0 on success |
+| lockedUntil | DateTime, optional | Set 15 minutes ahead after 5 wrong passwords. A correct password is refused until then |
 
 A user may head one department. A user may also have one employee record when they have system access.
 
@@ -199,9 +229,18 @@ A user may head one department. A user may also have one employee record when th
 | entity | String | Model or record type, for example `User` |
 | entityId | String | Id of the affected record. `unknown` when the account does not exist. `list` when someone opens the user directory or the patient list |
 | timestamp | DateTime | Set when the row is created |
-| details | JSON, optional | Extra context. Do not put secrets, passwords, or full clinical documents here |
+| patientId | String, optional | The patient this event is about, when the caller knows it |
+| details | JSON, optional | Extra context. Do not put secrets, passwords, national IDs, clinical notes, or a break-glass reason here |
 
-`logAction({ userId, action, entity, entityId, details? })` writes one `AuditLog` row. `userId` is required except for `LOGIN_FAILED`.
+`logAction({ userId, action, entity, entityId, patientId?, details? })` writes one `AuditLog` row. `userId` is required except for `LOGIN_FAILED`. `/admin/audit` lists the latest 100 rows for an administrator, filtered by user, medical record number, action, and date.
+
+### BreakGlass
+
+A doctor opening a patient who is not under their care. `reason` is the text they entered. `createdAt` starts a 15-minute window for that doctor and patient. The audit row points at this id and does not copy the reason.
+
+### EmrRevision
+
+The previous values of an EMR edit or removal. `entity` and `entityId` name the row. `change` is `update`, `removed`, or `restored`. `before` is the previous fields. `encounterId` is set for an encounter or a diagnosis and is empty for a patient-level list entry. The snapshot is not copied into `AuditLog`.
 
 ### Patient
 
@@ -265,7 +304,7 @@ A visit on the chart. Vital signs and body mass index live on the encounter. BMI
 
 ### Diagnosis
 
-Links an encounter to one ICD-10 code. The same code cannot be added twice on one encounter.
+Links an encounter to one ICD-10 code. The same code cannot be added twice on one encounter. Removing it sets `deletedAt`. Adding that code again clears `deletedAt`. A notifiable case report is withdrawn and restored with it.
 
 ### Icd10Code
 
@@ -273,15 +312,15 @@ Links an encounter to one ICD-10 code. The same code cannot be added twice on on
 
 ### Medication
 
-`drug`, `dose`, `route`, `frequency`, `startDate`, optional `stopDate`, and `status` `ACTIVE` or `STOPPED`.
+`drug`, `dose`, `route`, `frequency`, `startDate`, optional `stopDate`, and `status` `ACTIVE` or `STOPPED`. Removing it sets `deletedAt`.
 
 ### Allergy
 
-`allergen`, `type` `DRUG`, `FOOD`, or `ENVIRONMENTAL`, `reaction`, and `severity` `MILD`, `MODERATE`, or `SEVERE`.
+`allergen`, `type` `DRUG`, `FOOD`, or `ENVIRONMENTAL`, `reaction`, and `severity` `MILD`, `MODERATE`, or `SEVERE`. Removing it sets `deletedAt`.
 
 ### Immunization
 
-`vaccine`, `date`, `doseNumber`, and optional `lot`.
+`vaccine`, `date`, `doseNumber`, and optional `lot`. Removing it sets `deletedAt`.
 
 ### ClinicalHistory
 
@@ -289,7 +328,7 @@ One row per patient: `medical`, `surgical`, `family`, and `social` text.
 
 ### Problem
 
-`name` and `status` `ACTIVE` or `RESOLVED`.
+`name` and `status` `ACTIVE` or `RESOLVED`. Removing it sets `deletedAt`.
 
 ### DoctorSchedule
 
@@ -538,9 +577,9 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 
 - SQLite is the course database. The file `prisma/dev.db` stays local and gitignored. Schema changes go through `prisma migrate dev`, and `prisma/migrations` is committed.
 - Prisma 6.19 is the ORM. Prisma 8 was still a release candidate when the project was created.
-- NextAuth 4 is the auth library. Auth.js 5 was still beta. The session is a JWT that carries the user id, role, and department id.
+- NextAuth 4 is the auth library. Auth.js 5 was still beta. The session is a JWT that carries the user id, role, department id, and `lastActivity`. It expires after 15 minutes without a request.
 - Passwords are bcrypt hashes (cost 12), created with `bcryptjs`.
-- A failed sign-in always shows the same message. The audit row records `unknown_account`, `inactive`, or `invalid_password`.
+- A failed sign-in always shows the same message. The audit row records `unknown_account`, `inactive`, `invalid_password`, or `locked`. Five wrong passwords lock the account for 15 minutes. Ten sign-in attempts from one address in a minute are refused before the password is checked. That limit lives in memory.
 - Every user belongs to exactly one department. A department cannot be deleted while users still reference it. A user cannot be deleted while audit rows still reference them. Admins deactivate accounts instead of deleting them, and cannot deactivate themselves.
 - Department names and user emails are unique.
 - Audit actions are `CREATE`, `UPDATE`, `VIEW`, `LOGIN`, and `LOGIN_FAILED`. Modules must use `logAction` for sensitive reads as well as writes.
@@ -553,7 +592,7 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - The patient profile tabs are Overview, EMR, Appointments, Admissions, Orders, Results, Imaging, and Billing. Overview, EMR, Appointments, Admissions, Orders, Results, and Imaging have data. The Billing tab lists that patient's invoices, with the total and the balance, for roles that can open the patient. A role that can also open Billing gets a link to the invoice. Accountants do not open Patients; they work from `/billing`.
 - The EMR is the chart on the patient profile EMR tab. `/emr` searches by MRN or name and opens that tab. Every chart screen shows a summary header: name, age, sex, MRN, allergies in red, and active problems. The same tab shows the combined timeline, sharing consent, export, and import. Local rows keep the Teaching Hospital badge. Imported rows keep the source facility badge.
 - A doctor writes the clinical note, assessment, plan, and ICD-10 diagnoses. A nurse writes vital signs, including the calculated BMI. Doctor, nurse, and admin can open encounters and maintain medications, allergies, immunizations, history, and the problem list. Other roles that can open the patient profile see a short message on the EMR tab.
-- Opening a chart writes a `VIEW` audit row for `EmrChart`. Opening an encounter writes `VIEW` for `Encounter`. Creates and edits write `CREATE` or `UPDATE` with field names, status, or the ICD-10 code. The audit row does not store the note text. Removing an entry is an `UPDATE` with `change: "removed"`.
+- Opening a chart writes a `VIEW` audit row for `EmrChart`. Opening an encounter writes `VIEW` for `Encounter`. Creates and edits write `CREATE` or `UPDATE` with field names, status, or the ICD-10 code. The audit row does not store the note text. Removing an entry is an `UPDATE` with `change: "removed"` and sets `deletedAt`. `EmrRevision` keeps the previous values.
 - Released laboratory results appear on the chart Lab results section and on the patient Results tab, with the flag and the technician comment. A trend chart is drawn when the same test has been released more than once. Results that are not released stay off the chart.
 - Signed radiology reports appear on the chart Imaging section and on the patient Imaging tab, with technique, findings, and impression. Draft reports stay off the chart. A role that can open Radiology also gets the PDF link. When images have been stored, a role that can open PACS also gets View images.
 - Appointments live at `/appointments`. Clinic hours are per doctor, clinical department, and weekday. The seed gives the Attending Doctor hours in Emergency Medicine on every weekday, 09:00–13:00, in 20-minute slots. Running the seed again does not overwrite hours that were edited.
@@ -604,6 +643,7 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - Public health lives at `/public-health` for a doctor, a nurse, or an admin. The page shows counts only. It does not show a name, a medical record number, a national ID, a phone number, or a street address.
 - `Area` stores one latitude and longitude for a governorate, a city, or a district. Those points are centroids for the map, not home addresses. A case is drawn on the matching area. A city match is used when the district is not in the catalog, and the governorate match is used when the city is not in the catalog. An area that is not in the catalog is counted in the table and is not placed on the map.
 - The map is Leaflet on OpenStreetMap tiles. Each area with cases in the selected dates is one circle. The circle is larger when the count is higher. Filters are an ICD-10 group (the first three characters, such as `J18` or `A09`), an age group, and a date range. The default range is the last 35 days.
-- A notifiable disease is a row in `NotifiableDisease` with an ICD-10 prefix. The seeded list is infectious gastroenteritis (`A09`), tuberculosis (`A15`), whooping cough (`A37`), acute hepatitis B (`B16`), chronic viral hepatitis (`B18`), HIV disease (`B20`), malaria (`B54`), and pneumonia (`J18`). Saving a matching diagnosis writes a `CaseReport` with the disease, the code, sex, age group, governorate, city, district, and the encounter date. The report does not copy the patient id into the audit row. Removing the diagnosis deletes the report. The list exports as CSV or as a FHIR collection of Condition resources. The FHIR patient is contained, has sex and an age-group extension, and an address of state, city, and district only.
+- A notifiable disease is a row in `NotifiableDisease` with an ICD-10 prefix. The seeded list is infectious gastroenteritis (`A09`), tuberculosis (`A15`), whooping cough (`A37`), acute hepatitis B (`B16`), chronic viral hepatitis (`B18`), HIV disease (`B20`), malaria (`B54`), and pneumonia (`J18`). Saving a matching diagnosis writes a `CaseReport` with the disease, the code, sex, age group, governorate, city, district, and the encounter date. The report does not copy the patient id into the audit row. Removing the diagnosis sets `deletedAt` on the diagnosis and withdraws the case report the same way, so the map and the list drop that case. The diagnosis row stays. The list exports as CSV or as a FHIR collection of Condition resources. The FHIR patient is contained, has sex and an age-group extension, and an address of state, city, and district only.
 - An outbreak alert is a notifiable disease in one area where this week's cases are greater than twice the weekly average of the previous 28 days. A disease with no cases in those 28 days alerts on the first case this week, because twice a zero average is zero. Opening the page writes `VIEW` on `CaseReport` with the dates and the filters. Export writes `VIEW` with the format. Those rows do not store a name or a national ID.
-- Admin at `/admin` is the user directory. The sidebar modules are available.
+- Admin at `/admin` is the user directory, with a link to `/admin/audit`. Activating an account clears a sign-in lock. The sidebar modules are available.
+- `node scripts/backup.mjs` copies the SQLite database and the PACS files into `backups/`. Those copies stay off git.

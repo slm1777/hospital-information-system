@@ -1,4 +1,6 @@
 import { logAction } from "@/lib/audit";
+import { requireChartAccess } from "@/lib/break-glass";
+import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
 import { loadChart } from "../../../../emr/fhir/chart";
 import { consentBlocked, fhirResponse, outcome } from "../../../../emr/fhir/http";
@@ -7,6 +9,11 @@ import { summaryBundle } from "../../../../emr/fhir/resources";
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const user = await requireModule("emr");
   const { id } = await context.params;
+  const exists = await prisma.patient.findUnique({ where: { id }, select: { id: true } });
+  if (!exists) {
+    return outcome(404, "This patient was not found.");
+  }
+  await requireChartAccess(user, exists.id, `/patients/${exists.id}/ehr/export`);
   const chart = await loadChart(id);
   if (!chart) {
     return outcome(404, "This patient was not found.");
@@ -14,6 +21,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   if (!chart.sharingConsent) {
     await logAction({
       userId: user.id,
+      patientId: chart.id,
       action: "VIEW",
       entity: "FhirBundle",
       entityId: chart.id,
@@ -23,6 +31,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   }
   await logAction({
     userId: user.id,
+    patientId: chart.id,
     action: "VIEW",
     entity: "FhirBundle",
     entityId: chart.id,

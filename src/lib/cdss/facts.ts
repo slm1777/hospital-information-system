@@ -23,11 +23,11 @@ export async function loadCdssFacts(
   const [allergies, medications, medicationOrders, immunizations, diagnoses, labOrders, weighted, vitalEncounter, storedInteractions] =
     await Promise.all([
       prisma.allergy.findMany({
-        where: { patientId },
+        where: { patientId, deletedAt: null },
         select: { allergen: true, type: true },
       }),
       prisma.medication.findMany({
-        where: { patientId, status: "ACTIVE" },
+        where: { patientId, status: "ACTIVE", deletedAt: null },
         select: { drug: true },
       }),
       prisma.order.findMany({
@@ -35,11 +35,11 @@ export async function loadCdssFacts(
         select: { medicationName: true },
       }),
       prisma.immunization.findMany({
-        where: { patientId },
+        where: { patientId, deletedAt: null },
         select: { vaccine: true, date: true, doseNumber: true },
       }),
       prisma.diagnosis.findMany({
-        where: { encounter: { patientId } },
+        where: { deletedAt: null, encounter: { patientId } },
         select: { code: true, createdAt: true },
       }),
       prisma.order.findMany({
