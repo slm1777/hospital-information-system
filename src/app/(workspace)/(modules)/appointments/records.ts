@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { logAction } from "@/lib/audit";
+import { recordStep, recordVisitPaymentIfPaid, workflowMessage } from "@/lib/workflows/record";
 import { postConsultationCharge } from "../billing/post";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -178,6 +179,7 @@ export async function bookAppointment(
       entityId: appointment.id,
       details: { doctorId: input.doctorId, patientId: patient.id },
     });
+    await recordStep({ workflow: "outpatient", subjectId: appointment.id, to: "booked", userId: actor.id });
     return { ok: true as const, appointmentId: appointment.id };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -212,6 +214,17 @@ export async function changeAppointmentStatus(
     return { error: "This appointment cannot move to that status." };
   }
 
+  const step = status === "CHECKED_IN" ? "checked_in" : status === "COMPLETED" ? "billing" : status === "NO_SHOW" ? "no_show" : "cancelled";
+  try {
+    await recordStep({ workflow: "outpatient", subjectId: appointment.id, to: step, userId: actor.id });
+  } catch (error) {
+    const message = workflowMessage(error);
+    if (message) {
+      return { error: message };
+    }
+    throw error;
+  }
+
   await prisma.appointment.update({
     where: { id: appointment.id },
     data: {
@@ -228,6 +241,7 @@ export async function changeAppointmentStatus(
   });
   if (status === "COMPLETED") {
     await postConsultationCharge(actor.id, appointment);
+    await recordVisitPaymentIfPaid(appointment.encounterId, actor.id);
   }
   return { ok: true as const };
 }
@@ -246,8 +260,18 @@ export async function startConsultation(actor: Actor, appointmentId: string) {
   if (appointment.encounterId) {
     return { ok: true as const, patientId: appointment.patientId, encounterId: appointment.encounterId };
   }
-  if (appointment.status !== "BOOKED" && appointment.status !== "CHECKED_IN") {
-    return { error: "Start the consultation from a booked or checked-in appointment." };
+  if (appointment.status !== "CHECKED_IN") {
+    return { error: "Check the patient in before the consultation." };
+  }
+
+  try {
+    await recordStep({ workflow: "outpatient", subjectId: appointment.id, to: "consult", userId: actor.id });
+  } catch (error) {
+    const message = workflowMessage(error);
+    if (message) {
+      return { error: message };
+    }
+    throw error;
   }
 
   const visitDate = new Date(

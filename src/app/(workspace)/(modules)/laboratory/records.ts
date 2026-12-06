@@ -1,4 +1,5 @@
 import { logAction } from "@/lib/audit";
+import { advanceVisitResults, recordStep } from "@/lib/workflows/record";
 import { ruleEnabled } from "@/lib/cdss/facts";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -75,6 +76,7 @@ export async function collectSpecimen(actor: Actor, orderId: string) {
         },
       });
     });
+    await recordStep({ workflow: "lab", subjectId: order.id, to: "collected", userId: actor.id });
     await logAction({
       userId: actor.id,
       action: "CREATE",
@@ -174,6 +176,9 @@ export async function saveResult(
     }
     throw error;
   }
+  if (!order.labResult) {
+    await recordStep({ workflow: "lab", subjectId: order.id, to: "resulted", userId: actor.id });
+  }
   await logAction({
     userId: actor.id,
     action: order.labResult ? "UPDATE" : "CREATE",
@@ -235,6 +240,8 @@ export async function verifyResult(actor: Actor, orderId: string) {
       });
     }
   });
+  await recordStep({ workflow: "lab", subjectId: order.id, to: "verified", userId: actor.id });
+  await advanceVisitResults(order.encounterId, actor.id);
   await logAction({
     userId: actor.id,
     action: "UPDATE",

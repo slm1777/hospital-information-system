@@ -3,6 +3,7 @@
 import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { logAction } from "@/lib/audit";
+import { recordStep } from "@/lib/workflows/record";
 import { canEditPatients } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/session";
@@ -182,6 +183,7 @@ export async function registerPatient(
     entityId: patient.id,
     details: { mrn: patient.mrn },
   });
+  await recordStep({ workflow: "outpatient", subjectId: patient.id, to: "registered", userId: actor.id });
 
   redirect(`/patients/${patient.id}`);
 }

@@ -4,6 +4,7 @@ import { evaluatePatient } from "@/lib/cdss/facts";
 import type { CdssAlertView } from "@/lib/cdss/types";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { advanceVisitResults, recordStep } from "@/lib/workflows/record";
 import { postDrugCharge } from "../billing/post";
 import { InventoryStockError, dispenseMedicineStock } from "../inventory/stock";
 import { canDispense, canRecordAdministration } from "./access";
@@ -248,6 +249,7 @@ export async function dispenseOrder(actor: Actor, input: { orderId: string; quan
       }
       return { charge: posted.charge, createdInvoice: posted.createdInvoice, stockGroupId: issued.groupId };
     });
+    await advanceVisitResults(order.encounterId, actor.id);
     await logAction({
       userId: actor.id,
       action: "UPDATE",
@@ -307,7 +309,7 @@ export async function recordDose(actor: Actor, input: { doseId: string; givenAt:
   }
   const dose = await prisma.marDose.findUnique({
     where: { id: input.doseId },
-    include: { order: { select: { id: true, patientId: true, encounter: { select: { type: true } } } } },
+    include: { order: { select: { id: true, patientId: true, encounterId: true, encounter: { select: { type: true } } } } },
   });
   if (!dose || dose.order.encounter.type !== "INPATIENT") {
     return { error: "This dose is no longer on the record." };
@@ -324,6 +326,13 @@ export async function recordDose(actor: Actor, input: { doseId: string; givenAt:
   });
   if (saved.count !== 1) {
     return { error: "This dose is already recorded." };
+  }
+  const admission = await prisma.admission.findFirst({
+    where: { encounterId: dose.order.encounterId },
+    select: { id: true },
+  });
+  if (admission) {
+    await recordStep({ workflow: "inpatient", subjectId: admission.id, to: "mar", userId: actor.id });
   }
   await logAction({
     userId: actor.id,

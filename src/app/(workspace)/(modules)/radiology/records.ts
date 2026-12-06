@@ -1,4 +1,5 @@
 import { logAction } from "@/lib/audit";
+import { advanceVisitResults, recordStep } from "@/lib/workflows/record";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { canOperateRadiology, canSignReport } from "./access";
@@ -91,6 +92,7 @@ export async function scheduleExam(
         },
       });
     });
+    await recordStep({ workflow: "radiology", subjectId: order.id, to: "scheduled", userId: actor.id });
     await logAction({
       userId: actor.id,
       action: "CREATE",
@@ -123,6 +125,7 @@ export async function markArrived(actor: Actor, orderId: string) {
   if (updated.count !== 1) {
     return { error: "This exam is not waiting for arrival." };
   }
+  await recordStep({ workflow: "radiology", subjectId: order.id, to: "arrived", userId: actor.id });
   await logAction({
     userId: actor.id,
     action: "UPDATE",
@@ -159,6 +162,7 @@ export async function markScanned(actor: Actor, orderId: string) {
       }
       return key;
     });
+    await recordStep({ workflow: "radiology", subjectId: order.id, to: "scanned", userId: actor.id });
     await logAction({
       userId: actor.id,
       action: "UPDATE",
@@ -232,6 +236,9 @@ export async function saveReport(
             data: { studyId: study.id, ...text, authoredById: actor.id },
           });
         });
+    if (!study.report) {
+      await recordStep({ workflow: "radiology", subjectId: order.id, to: "reported", userId: actor.id });
+    }
     await logAction({
       userId: actor.id,
       action: study.report ? "UPDATE" : "CREATE",
@@ -299,6 +306,8 @@ export async function signReport(actor: Actor, orderId: string) {
     }
     throw error;
   }
+  await recordStep({ workflow: "radiology", subjectId: order.id, to: "delivered", userId: actor.id });
+  await advanceVisitResults(order.encounterId, actor.id);
   await logAction({
     userId: actor.id,
     action: "UPDATE",

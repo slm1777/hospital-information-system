@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { logAction } from "@/lib/audit";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { recordVisitPaymentIfPaid } from "@/lib/workflows/record";
 import { canManageBilling } from "./access";
 import { claimStatuses, type ClaimStatusName } from "./labels";
 import { invoiceTotals, roundMoney, startOfToday } from "./money";
@@ -275,6 +276,13 @@ export async function takePayment(
       entityId: payment.id,
       details: { amount: payment.amount, method: payment.method, kind: payment.kind },
     });
+    if (input.kind === "PAYMENT") {
+      const invoice = await prisma.invoice.findUnique({
+        where: { id: payment.invoiceId },
+        select: { encounterId: true },
+      });
+      await recordVisitPaymentIfPaid(invoice?.encounterId ?? null, actor.id);
+    }
     return { ok: true as const };
   } catch (error) {
     const known = ruled(error);

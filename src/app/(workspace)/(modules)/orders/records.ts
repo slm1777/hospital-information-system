@@ -1,4 +1,5 @@
 import { logAction } from "@/lib/audit";
+import { advanceVisitResults, recordStep } from "@/lib/workflows/record";
 import { blocksOrder, orderTriggers } from "@/lib/cdss/engine";
 import { evaluatePatient } from "@/lib/cdss/facts";
 import type { AppRole } from "@/lib/permissions";
@@ -207,6 +208,22 @@ export async function placeOrder(
       },
     });
   }
+  if (order.type === "LAB") {
+    await recordStep({ workflow: "lab", subjectId: order.id, to: "ordered", userId: actor.id });
+  }
+  if (order.type === "RADIOLOGY") {
+    await recordStep({ workflow: "radiology", subjectId: order.id, to: "ordered", userId: actor.id });
+  }
+  const [appointment, admission] = await Promise.all([
+    prisma.appointment.findFirst({ where: { encounterId: order.encounterId }, select: { id: true } }),
+    prisma.admission.findFirst({ where: { encounterId: order.encounterId }, select: { id: true } }),
+  ]);
+  if (appointment) {
+    await recordStep({ workflow: "outpatient", subjectId: appointment.id, to: "orders", userId: actor.id });
+  }
+  if (admission) {
+    await recordStep({ workflow: "inpatient", subjectId: admission.id, to: "orders", userId: actor.id });
+  }
   return { ok: true as const, orderId: order.id };
 }
 
@@ -221,10 +238,17 @@ export async function cancelOrder(actor: Actor, orderId: string) {
   if (order.status !== "ORDERED") {
     return { error: "Only an ordered request can be cancelled." };
   }
+  if (order.type === "LAB") {
+    await recordStep({ workflow: "lab", subjectId: order.id, to: "cancelled", userId: actor.id });
+  }
+  if (order.type === "RADIOLOGY") {
+    await recordStep({ workflow: "radiology", subjectId: order.id, to: "cancelled", userId: actor.id });
+  }
   await prisma.order.update({
     where: { id: order.id },
     data: { status: "CANCELLED" },
   });
+  await advanceVisitResults(order.encounterId, actor.id);
   await logAction({
     userId: actor.id,
     action: "UPDATE",

@@ -4,6 +4,7 @@ import { invoiceTotals } from "../billing/money";
 import { logCharges, postBedCharges } from "../billing/post";
 import type { AppRole } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { recordStep, WorkflowError } from "@/lib/workflows/record";
 import { canAdmit, canDischarge, canReleaseBed, canTransfer } from "./access";
 import { diagnosisField, dischargeSummary, firstIssue } from "./schema";
 import { endOfLocalDay, startOfLocalDay } from "./time";
@@ -102,6 +103,8 @@ export async function admitPatient(
       });
       return { admission: created, encounterId: encounter.id };
     });
+    await recordStep({ workflow: "inpatient", subjectId: admission.admission.id, to: "admitted", userId: actor.id });
+    await recordStep({ workflow: "inpatient", subjectId: admission.admission.id, to: "bed", userId: actor.id });
     await logAction({
       userId: actor.id,
       action: "CREATE",
@@ -210,6 +213,28 @@ export async function dischargeAdmission(
       const admission = await tx.admission.findUnique({ where: { id: input.admissionId } });
       if (!admission || admission.status !== "ADMITTED") {
         throw new AdmissionRuleError("This admission is no longer open.");
+      }
+      const medicationOrders = await tx.order.count({
+        where: { encounterId: admission.encounterId, type: "MEDICATION", status: { not: "CANCELLED" } },
+      });
+      if (medicationOrders > 0) {
+        const mar = await tx.workflowEvent.findFirst({
+          where: { workflow: "inpatient", subjectId: admission.id, toStatus: "mar" },
+          select: { id: true },
+        });
+        if (!mar) {
+          throw new AdmissionRuleError("Record a medication dose before discharge.");
+        }
+      }
+      try {
+        await recordStep({ db: tx, workflow: "inpatient", subjectId: admission.id, to: "summary", userId: actor.id });
+        await recordStep({ db: tx, workflow: "inpatient", subjectId: admission.id, to: "bill", userId: actor.id });
+        await recordStep({ db: tx, workflow: "inpatient", subjectId: admission.id, to: "discharged", userId: actor.id });
+      } catch (error) {
+        if (error instanceof WorkflowError) {
+          throw new AdmissionRuleError(error.message);
+        }
+        throw error;
       }
       const now = new Date();
       await tx.admission.update({

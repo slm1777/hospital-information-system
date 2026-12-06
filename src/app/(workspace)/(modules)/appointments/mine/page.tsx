@@ -76,8 +76,10 @@ async function MyPatients({ searchParams }: { searchParams: Promise<{ error?: st
                 {appointment.patient.mrn} · {appointment.department.name} · {statusLabels[appointment.status as AppointmentStatusName]}
               </p>
               <div className="mt-3 flex flex-wrap gap-3">
-                {canStartConsultation(user.role) &&
-                (appointment.status === "BOOKED" || appointment.status === "CHECKED_IN") ? (
+                <Link href={`/journey/appointments/${appointment.id}`} className="font-medium text-blue-800">
+                  Journey
+                </Link>
+                {canStartConsultation(user.role) && appointment.status === "CHECKED_IN" ? (
                   <form action={startConsultationAction}>
                     <input type="hidden" name="appointmentId" value={appointment.id} />
                     <button type="submit" className="font-medium text-blue-800">

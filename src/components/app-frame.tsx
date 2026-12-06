@@ -109,6 +109,9 @@ export function AppFrame({
             />
           </form>
           {alerts}
+          <Link href="/inbox" className="shrink-0 text-sm font-medium text-blue-800">
+            Inbox
+          </Link>
           <Link href="/me" className="shrink-0 text-sm font-medium text-blue-800">
             My record
           </Link>

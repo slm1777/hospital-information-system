@@ -95,6 +95,7 @@ model User {
   employee            Employee?
   payrollRuns         PayrollRun[]
   leaveDecisions      LeaveRequest[]
+  workflowEvents      WorkflowEvent[]
 }
 
 model AuditLog {
@@ -1240,4 +1241,17 @@ model ExternalRecord {
 
   @@unique([patientId, facilityName, resourceType, externalId])
   @@index([patientId, occurredAt])
+}
+
+model WorkflowEvent {
+  id         String   @id @default(cuid())
+  workflow   String
+  subjectId  String
+  fromStatus String
+  toStatus   String
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  at         DateTime @default(now())
+
+  @@index([workflow, subjectId, at])
 }

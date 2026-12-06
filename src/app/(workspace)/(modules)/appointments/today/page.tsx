@@ -73,6 +73,9 @@ async function Today({ searchParams }: { searchParams: Promise<{ error?: string 
                   <td className="px-3 py-2">{statusLabels[appointment.status as AppointmentStatusName]}</td>
                   <td className="px-3 py-2">
                     <div className="flex flex-wrap gap-3">
+                      <Link href={`/journey/appointments/${appointment.id}`} className="font-medium text-blue-800">
+                        Journey
+                      </Link>
                       {canCheckIn(user.role) && appointment.status === "BOOKED" ? (
                         <form action={checkInAction}>
                           <input type="hidden" name="appointmentId" value={appointment.id} />

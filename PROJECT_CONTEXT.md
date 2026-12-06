@@ -59,6 +59,8 @@ src/app/(workspace)/(modules)/billing/  Price list, invoices, payments, claims, 
 src/app/(workspace)/(modules)/hr/  Staff records, roster, attendance, leave, payroll, recruitment, and training
 src/app/(workspace)/me/  Each employee’s own payslips and leave
 src/lib/cdss/          Rule engine: conditions, early warning score, dose limits, and drug tables
+src/lib/workflows/     Status machines for the outpatient visit, inpatient stay, lab order, and radiology order
+docs/workflows.md      BPMN-style diagrams of those workflows
 src/app/login/             Sign-in page
 src/app/access-denied/     Shown when a role cannot open a page
 src/components/app-shell.tsx  Sidebar and top bar
@@ -69,7 +71,7 @@ src/lib/                   Shared server helpers (Prisma client, auth, audit)
 storage/pacs/              Local image files for the simplified PACS (gitignored)
 ```
 
-Do not put feature logic in `src/lib` when it belongs to one module. Keep secrets in `.env`. Commit `.env.example` only.
+Do not put feature logic in `src/lib` when it belongs to one module. The workflow machines are shared because the visit, the stay, the lab, and radiology all record steps through them. Keep secrets in `.env`. Commit `.env.example` only.
 
 `NEXTAUTH_URL` must match the origin in the browser (for example `http://localhost:3000`).
 
@@ -152,7 +154,7 @@ Pages and route handlers check the same map again. The proxy does not query the 
 
 Implemented in `prisma/schema.prisma`.
 
-Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`, `20261205233739_radiology`, `20261205234716_pacs`, `20261206000654_cdss`, `20261206002708_pharmacy`, `20261206205500_inventory`, `20261206213000_billing`, `20261206220000_hr`, `20261206223000_ehr`.
+Migrations: `20261205215646_shared_base`, `20261205220311_optional_audit_user`, `20261205221841_patient_registration`, `20261205223940_emr_chart`, `20261205225100_appointments`, `20261205230713_admissions`, `20261205231410_orders`, `20261205232416_laboratory`, `20261205233739_radiology`, `20261205234716_pacs`, `20261206000654_cdss`, `20261206002708_pharmacy`, `20261206205500_inventory`, `20261206213000_billing`, `20261206220000_hr`, `20261206223000_ehr`, `20261206230000_workflows`.
 
 ### Department
 
@@ -223,6 +225,10 @@ The Master Patient Index. `nationalId` is indexed and is not unique, so a warned
 ### ExternalRecord
 
 One FHIR resource imported from another facility. `facilityName` is the source. `resourceType` is the FHIR type. `externalId` is that resource's id. The same patient, facility, type, and external id are stored once. `summary` is the short timeline text. `payload` is the FHIR JSON. `occurredAt` is the date taken from the resource when it has one. Deleting the patient deletes these rows. They are not copied into Encounter, Order, or the other local clinical tables.
+
+### WorkflowEvent
+
+One allowed step in a care workflow. `workflow` is `outpatient`, `inpatient`, `lab`, `radiology`, or `review`. `subjectId` is the patient, appointment, admission, or order. `fromStatus` and `toStatus` are the step ids from `src/lib/workflows`. `userId` is who moved it. `at` is when. The same step is stored once for a subject. The audit row for opening a journey is `VIEW` on `WorkflowEvent` with the workflow name. It does not store the clinical note.
 
 ### Encounter
 
@@ -545,7 +551,7 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - Signed radiology reports appear on the chart Imaging section and on the patient Imaging tab, with technique, findings, and impression. Draft reports stay off the chart. A role that can open Radiology also gets the PDF link. When images have been stored, a role that can open PACS also gets View images.
 - Appointments live at `/appointments`. Clinic hours are per doctor, clinical department, and weekday. The seed gives the Attending Doctor hours in Emergency Medicine on every weekday, 09:00–13:00, in 20-minute slots. Running the seed again does not overwrite hours that were edited.
 - Booking chooses a department, then a doctor who has hours there, then a future slot from those hours, then a patient. A slot stays taken while the appointment is booked, checked in, in consultation, or completed. Cancel and no-show clear `slotKey` so it can be booked again. The same doctor cannot hold two blocking appointments that overlap, and the same patient cannot either.
-- Reception, nursing, and admin check in a booked visit. The appointment’s doctor, or an admin, starts the consultation. That creates an `OUTPATIENT` encounter for the appointment’s calendar date, links it, and opens the encounter. Starting again opens the same encounter. The doctor or an admin marks it completed. Completing the visit posts one consultation charge on that encounter’s invoice, using the price list. Reception, nursing, the doctor, and admin can cancel a booked, checked-in, or in-consultation visit, and can mark a booked or checked-in visit as a no-show. Cancelling leaves the encounter in place.
+- Reception, nursing, and admin check in a booked visit. The appointment’s doctor, or an admin, starts the consultation only after check-in. That creates an `OUTPATIENT` encounter for the appointment’s calendar date, links it, and opens the encounter. Starting again opens the same encounter. The doctor or an admin marks it completed. Completing the visit posts one consultation charge on that encounter’s invoice, using the price list. Reception, nursing, the doctor, and admin can cancel a booked, checked-in, or in-consultation visit, and can mark a booked or checked-in visit as a no-show. Cancelling leaves the encounter in place.
 - A doctor edits only their own clinic hours. Admin and reception edit any doctor’s hours. A nurse can open the schedule and cannot change it.
 - Today is the reception list, with check-in. My patients today is the signed-in doctor’s queue. The calendar is one doctor and one day. The patient profile Appointments tab lists that patient’s visits for roles that can open Appointments. Other roles that can open the profile see a short message.
 - Booking writes `CREATE` on `Appointment` with the doctor id and patient id. A status change writes `UPDATE` with the status. Saving hours writes `UPDATE` on `DoctorSchedule`. Removing a clinic day writes `UPDATE` with `change: "removed"`. Opening today, the calendar, or the profile tab writes `VIEW`. Starting a consultation also writes `CREATE` on `Encounter` with the appointment id and patient id. Those rows do not store the national ID or the note text.
@@ -582,5 +588,9 @@ Demo accounts come from `npx prisma db seed`. One user exists per role. The shar
 - The roster is one department and one week, Monday through Sunday, in morning, evening, and night slots. A person on two slots the same day is flagged and the shifts are kept. Attendance supplies the overtime hours used by payroll. A monthly run uses basic salary plus allowances plus overtime, minus the deductions entered for that run and minus unpaid emergency leave. The run page totals net pay by department. Each payslip opens as a PDF with the Teaching Hospital header, the employee name, staff number, department, job title, and the pay lines. The PDF does not include a license number.
 - Recruitment stores an open posting, applicants, and the interview stage. Hiring creates the employee record and does not create a login. Training stores courses, attendance, and certificates. The HR home page warns when a license or a mandatory certificate expires within 30 days, and when a doctor or nurse has no record of a mandatory course such as CPR/BLS. Creating or editing an employee writes `CREATE` or `UPDATE` with the staff number and department. The audit row does not store the license number, qualifications, or salary. Leave writes `CREATE` with the type and the day count, and `UPDATE` with the decision. The reason stays off the audit row. A payroll run writes `CREATE` with the year and month. A payslip PDF writes `VIEW`. Running the seed again does not overwrite salary, allowances, a license, or training that already exists.
 - FHIR mapping stays inside the EMR module. Conditions come from diagnoses and the problem list. Observations come from encounter vitals and from lab results that have been released. Medication requests come from the chart medication list and from medication orders. Diagnostic reports come from released lab results and from signed imaging reports. Imaging studies come from the local archive and do not include file paths. Draft reports and results that are not released stay off the API. Writes to `/api/fhir` return 405. The demo bearer token is `FHIR_ACCESS_TOKEN` in `.env`, with the example value `course-fhir-demo-token`.
+- The care workflows live in `src/lib/workflows`. Each allowed move is an edge. `recordStep` writes a `WorkflowEvent` with the user and the time, and it refuses a move whose previous step is missing. The outpatient steps are register, book, check-in, consult, orders, results, billing, and payment. Check-in is required before the consultation. Orders and results are recorded when they happen. The consultation fee is still posted when the visit is completed. The inpatient steps are admit, bed, orders, MAR, discharge summary, final bill, and discharge. A stay with a medication order cannot be discharged until a dose is recorded. Lab moves ordered, collected, result entered, then verified. Radiology moves ordered, scheduled, arrived, scanned, reported, then delivered. Cancel and no-show are side exits from the early visit steps. Cancel is also a side exit from an order that is still ordered.
+- `/journey/appointments/[id]` and `/journey/admissions/[id]` show the steps in a horizontal line. A finished step shows who did it and when. The current step is marked. A path the visit did not take is marked not needed. The journey link sits on today’s clinic list, the doctor’s queue, and the admission.
+- `/inbox` is the task list for the signed-in role. A laboratory technician sees new lab orders. A pathologist sees results waiting for verification. A radiologist sees imaging that is not delivered. A doctor sees checked-in visits and completed results, and can mark a result reviewed. A nurse sees medication doses that are due. Reception sees today’s visits that are still booked. A pharmacist sees medication orders that are not dispensed. An accountant sees invoices with a patient balance. The top bar links to the inbox.
+- The same four workflows are drawn in `docs/workflows.md` as BPMN-style Mermaid diagrams: start and end events, tasks, and exclusive gateways.
 - Reports at `/reports` stays an administrative summary for later. Clinical roles do not see it.
 - Admin at `/admin` is the user directory. Modules other than Patients, EMR, Appointments, Admissions, Orders, Laboratory, Radiology, PACS, CDSS, Pharmacy, Inventory, Billing, HR, and Admin still render “Coming soon”.

@@ -96,6 +96,9 @@ async function AdmissionRecord({
           <Link href={`/patients/${admission.patient.id}/emr/encounters/${admission.encounterId}`} className="font-medium text-blue-800">
             Open inpatient encounter
           </Link>
+          <Link href={`/journey/admissions/${admission.id}`} className="font-medium text-blue-800">
+            Patient journey
+          </Link>
           {canAccessModule(user.role, "pharmacy") ? (
             <Link href={`/pharmacy/mar/${admission.id}`} className="font-medium text-blue-800">
               Medication record
