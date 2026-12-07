@@ -74,6 +74,9 @@ src/app/(workspace)/(modules)/public-health/  Area map, notifiable case reports,
 src/app/(workspace)/me/  Each employee’s own payslips and leave
 src/lib/cdss/          Rule engine: conditions, early warning score, dose limits, and drug tables
 src/lib/workflows/     Status machines for the outpatient visit, inpatient stay, lab order, and radiology order
+docs/report.md         Course report: architecture, components, data, security, and limits
+docs/user-guide.md     How each role signs in and uses the system
+docs/demo-script.md    Ten-minute walkthrough of one patient through every module
 docs/workflows.md      BPMN-style diagrams of those workflows
 src/app/login/             Sign-in page
 src/app/access-denied/     Shown when a role cannot open a page
