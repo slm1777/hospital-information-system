@@ -13,3 +13,19 @@ export function overtimePay(basicSalary: number, hours: number) {
 export function unpaidLeavePay(basicSalary: number, days: number) {
   return roundMoney(days * (basicSalary / 30));
 }
+
+export function netPay(input: {
+  basicSalary: number;
+  allowances: number;
+  overtimeHours: number;
+  unpaidDays: number;
+  deductions: number;
+}) {
+  const overtime = overtimePay(input.basicSalary, input.overtimeHours);
+  const unpaidLeave = unpaidLeavePay(input.basicSalary, input.unpaidDays);
+  return {
+    overtime,
+    unpaidLeave,
+    net: roundMoney(input.basicSalary + input.allowances + overtime - input.deductions - unpaidLeave),
+  };
+}

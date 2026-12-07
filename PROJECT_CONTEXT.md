@@ -34,6 +34,8 @@ Shared foundations used by every module: departments, users, roles, and an audit
 - Zod for validation
 - Recharts for the reports dashboard
 - Leaflet and OpenStreetMap for the public-health map
+- Vitest for unit tests
+- Playwright for end-to-end tests
 
 ## Folder conventions
 
@@ -48,6 +50,11 @@ src/app/(workspace)/       Signed-in shell: sidebar, top bar, home, and modules
 src/app/(workspace)/(modules)/admin/      Admin user administration and the audit log
 scripts/backup.mjs         Copies prisma/dev.db and storage/pacs into backups/
 scripts/reset-demo.mjs     Wipes the database and PACS files, then seeds again
+scripts/prepare-e2e-db.mjs Copies the database and extends clinic hours for the browser tests
+vitest.config.ts           Unit test runner
+playwright.config.ts       Browser tests on port 3010 against prisma/e2e.db
+tests/unit/                Vitest tests for rules, flags, money, workflows, and permissions
+e2e/                       Playwright journeys for a clinic visit and an admission
 src/app/(workspace)/(modules)/patients/   Master Patient Index: list, register, profile, edit
 src/app/(workspace)/(modules)/emr/        Chart screens, FHIR mapping, import, timeline, and the patient EMR tab
 src/app/api/fhir/                         Read-only FHIR R4 API
@@ -595,6 +602,10 @@ The attending doctor is the clinician on these charts, so that account can open 
 | MRN-000022 | Patient chart | Influenza vaccine overdue at age 72 |
 
 Five infectious gastroenteritis cases (`A09`) are in Cairo, Nasr City, during the current week, and one more case is in that same area about 20 days earlier. That is enough for the outbreak alert. Tuberculosis, whooping cough, hepatitis B, chronic hepatitis, HIV disease, malaria, and pneumonia are spread across other governorates inside the default 35-day map. The pneumonia cases in Gharbia include earlier cases from the previous four weeks, so that disease stays under the outbreak threshold. Today’s clinic list has booked, checked-in, and in-consultation visits. One admitted patient has a medication administration record with a dose that is already due.
+
+## Testing
+
+`npm test` runs the Vitest unit tests. They cover the decision-support rules, laboratory flagging, invoice totals, payroll net pay, the allowed workflow steps, and role permissions. `npm run test:e2e` runs the Playwright journeys: register a patient, book a same-day visit, consult, order a white cell count, enter and verify the result, then pay the invoice; and admit, transfer, and discharge. Playwright copies `prisma/dev.db` to `prisma/e2e.db`, extends that copy’s clinic hours through 23:00 so a visit can still be booked after the normal clinic closes, and starts the app on port 3010. The copy is gitignored. The demo database is left as it is. A same-day booking still needs a slot later than the current time, so the browser tests need to run before 23:00.
 
 ## Decisions
 

@@ -890,9 +890,7 @@ async function seedClinicalOrders(
         scheduledById: actors.radiologistId,
         arrivedAt: input.status === "SCHEDULED" ? null : orderedAt,
         scannedAt:
-          input.status === "SCHEDULED" || input.status === "ORDERED"
-            ? null
-            : new Date(orderedAt.getTime() + 90 * 60 * 1000),
+          input.status === "SCHEDULED" ? null : new Date(orderedAt.getTime() + 90 * 60 * 1000),
         deliveredAt: input.status === "DELIVERED" ? new Date(orderedAt.getTime() + 4 * 60 * 60 * 1000) : null,
         pacsKey: input.image ? `demo-chest-${input.patient.mrn}` : null,
       },

@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { canManageHr } from "./access";
 import { addDays, eachDay, formatDay, inclusiveDays, parseDay, startOfWeek, todayStamp } from "./dates";
 import { isAttendance, isContract, isLeaveType, isSlot, isStage } from "./labels";
-import { overtimePay, roundMoney, unpaidLeavePay } from "./money";
+import { netPay, roundMoney } from "./money";
 import { applicantFields, employeeFields, firstIssue, leaveReason, postingFields } from "./schema";
 
 type Actor = { id: string; role: AppRole };
@@ -419,10 +419,14 @@ export async function runPayroll(actor: Actor, input: { year: number; month: num
         const unpaidDays = leave.reduce((sum, request) => {
           return sum + eachDay(request.startDate, request.endDate).filter((day) => day >= start && day < end).length;
         }, 0);
-        const overtime = overtimePay(employee.basicSalary, hours);
-        const unpaidLeave = unpaidLeavePay(employee.basicSalary, unpaidDays);
         const deductions = deductionByEmployee.get(employee.id) ?? 0;
-        const net = roundMoney(employee.basicSalary + employee.allowances + overtime - deductions - unpaidLeave);
+        const { overtime, unpaidLeave, net } = netPay({
+          basicSalary: employee.basicSalary,
+          allowances: employee.allowances,
+          overtimeHours: hours,
+          unpaidDays,
+          deductions,
+        });
         await tx.payslip.create({
           data: {
             runId: created.id,
